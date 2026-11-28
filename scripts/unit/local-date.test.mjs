@@ -6,6 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { localDateString } from "../../src/lib/local-date.ts";
 
@@ -32,4 +33,23 @@ test("凌晨时分不会像 UTC 写法那样退到前一天", () => {
 
 test("默认参数取当前时间,且格式始终是 YYYY-MM-DD", () => {
   assert.match(localDateString(), /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test("源码级守卫:验收脚本里算「今天 / 昨天」不许用 UTC 日", () => {
+  // 由来(2026-11-29 03:27,本机 UTC+8 实测):verify-date-picker 用
+  // `new Date().toISOString().slice(0, 10)` 当「今天」,而应用 clamp 的是**本地**今天 ——
+  // 焦点=2026-11-29、脚本的今天=2026-11-28,断言假红。CI 跑在 UTC 上所以一直没暴露。
+  // 同一类坑更早还踩过一次(verify-search-history-and-backup 用 UTC 日拼自动备份文件名)。
+  // 脚本侧统一走 scripts/lib/local-day.mjs;浏览器里算不了,就在 Node 侧算好传进去。
+  const scriptsDir = new URL("../../scripts/", import.meta.url);
+  const offenders = [];
+  for (const name of readdirSync(scriptsDir).filter((entry) => entry.endsWith(".mjs"))) {
+    const text = readFileSync(new URL(name, scriptsDir), "utf8");
+    for (const line of text.split("\n")) {
+      if (/^\s*\/\//.test(line)) continue; // 注释里提到这个写法不算
+      const match = /(?:const|let)\s+(today|yesterday|tomorrow)\s*=\s*[^;]*toISOString\(\)\.slice\(0,\s*10\)/.exec(line);
+      if (match) offenders.push(`${name}:${match[1]}`);
+    }
+  }
+  assert.deepEqual(offenders, [], `这些脚本用 UTC 日当「今天 / 昨天」,在东八区的凌晨会差一天(改用 scripts/lib/local-day.mjs):${offenders.join(", ")}`);
 });

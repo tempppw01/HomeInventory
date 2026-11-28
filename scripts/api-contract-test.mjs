@@ -1,6 +1,7 @@
 // API 契约与数据完整性测试:直接打接口,逐项比对「实际 vs 期望」。
 // 用法:node output/experience/api-contract-test.mjs [--keep]
 import { readFileSync } from "node:fs";
+import { localDateString } from "./lib/local-day.mjs";
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:3001";
 const USER = process.env.PROBE_USER || "bgs";
@@ -489,7 +490,8 @@ const baseItem = { name: "T-基础物品", category: "日用", type: "CONSUMABLE
   // 于是这里改成量这三件真事:记了才有、数对得上、删了留快照但不再指向物品。
   // 采购日取「今天」:`GET /api/prices` 只回**最新 100 条**,用固定日期(比如 2026-11-01)
   // 在记录多的库上会被挤出窗口,这条检查就会因为「找不到」而不是因为「没记账」变红。
-  const today = new Date().toISOString().slice(0, 10);
+  // 采购日按**本地日**(与应用的日期口径一致);UTC 日会在东八区凌晨差一天
+  const today = localDateString();
   const created1 = await call("POST", "/api/items", { ...baseItem, name: "T-带价格物品", price: 99.9, purchaseDate: today, recordPurchase: false });
   const silentId = created1.body?.id;
   if (silentId) created.items.push(silentId);

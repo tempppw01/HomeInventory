@@ -5,6 +5,32 @@
 
 ---
 
+## [v0.1.143] - 2026-11-29
+
+**验收套件在凌晨会假红:它拿 UTC 日当「今天」,而应用用的是本地日 —— 夜里 00:00~08:00 之间差一天。**
+
+### 现场(本机 UTC+8,03:27 实测)
+- `node scripts/verify-date-picker.mjs` 红一条:
+  ```
+  FAIL  → 到「今天」就停住,不会跑到未来  → 焦点=2026-11-29 今天=2026-11-28
+  ```
+  键盘往右按 12 次,焦点停在 **应用**认为的今天(本地 11-29),而脚本心里的「今天」是 **UTC 日** 11-28 —— 于是「焦点不能超过今天」这条断言假红。**产品行为是对的,错的是脚本。**
+- CI 跑在 UTC 上,本地日与 UTC 日一致,所以这类错在那里永远不会暴露 —— 同一个坑更早还踩过一次(`verify-search-history-and-backup` 用 UTC 日去拼自动备份的文件名)。
+
+### 改法
+- 新增 `scripts/lib/local-day.mjs`(`localDateString` / `localDayOffset`):与 `src/lib/local-date.ts` 同一个口径,给验收脚本用。
+- `verify-date-picker.mjs`:「今天」改用本地日。
+- 顺手把另外两处同口径的地方也对齐(都不影响断言,但都是「本地日的事用 UTC 日算」):
+  - `api-contract-test.mjs` 的采购日夹具;
+  - `verify-entry-fixes.mjs` 的「昨天」过期探针 —— 原来在浏览器里用 UTC 日算,在东八区凌晨会变成「前天」,现在由 Node 侧按本地日算好传进去。
+- `scripts/unit/local-date.test.mjs` 新增**源码级守卫**:扫描 `scripts/*.mjs`,禁止把 `toISOString().slice(0,10)` 赋给 `today / yesterday / tomorrow`(注释里提到不算)。实测把 date-picker 改回旧写法,守卫立刻红:「这些脚本用 UTC 日当「今天 / 昨天」…:verify-date-picker.mjs:today」。
+
+### 验证
+- 单测 508 → **509**;`verify-date-picker` 由 19/20 变 **20/20**。
+- 顺手把 `test:ui` 里 battery 没跑过的 **26 个套件**全跑了一遍(找这十几版改动的回归):**25 个全绿**,唯一的另一个「失败」是我把 `shopping-list-ui` 跑在了非空库上(它自己会拒绝并说明要空库)—— 在真正空库的实例上 **28/28**。
+
+---
+
 ## [v0.1.142] - 2026-11-29
 
 **物品页分类栏的数字与它引导你去的地方对不上:开着「需冷藏」时,栏里写着「全部分类 9 / 饮品 4」,点进去只有 3 件 / 2 件。**

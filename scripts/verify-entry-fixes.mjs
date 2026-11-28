@@ -5,6 +5,7 @@
 //
 //   BASE_URL=http://127.0.0.1:3001 PROBE_USER=leadcheck PROBE_PASS=... node scripts/verify-entry-fixes.mjs
 import { launchChromium } from "./lib/browser.mjs";
+import { localDayOffset } from "./lib/local-day.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:3001";
@@ -486,8 +487,9 @@ check("「家庭消费」默认折叠(辅助信息隐藏)", firstScreen.financeO
 check("侧栏默认折叠(首屏降低干扰)", firstScreen.collapseToggle && firstScreen.navLabelText === "", `collapseToggle=${firstScreen.collapseToggle} navText="${firstScreen.navLabelText}"`);
 
 // 关键时刻自动弹出:库里出现已过期物品时,打开应用自动弹一次「提醒中心」,同一天不再重复。
-const expiredFixture = await page.evaluate(async () => {
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+const expiredFixture = await page.evaluate(async (yesterday) => {
+  // 「昨天」由 Node 侧按**本地日**算好再传进来:浏览器里用 `toISOString().slice(0,10)` 是 UTC 日,
+  // 在东八区凌晨会变成「前天」(下面这段注释本来就提到过同一个坑,只是日期还留在浏览器里算)。
   const response = await fetch("/api/items", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -499,7 +501,7 @@ const expiredFixture = await page.evaluate(async () => {
   // 于是应用认为「今天已经弹过」,断言就假失败了。干脆把这类键全清掉。
   Object.keys(localStorage).filter((key) => key.startsWith("home-inventory-expiry-notice-")).forEach((key) => localStorage.removeItem(key));
   return { id: item?.id ?? null, ok: response.ok };
-});
+}, localDayOffset(-1));
 check("已过期探针物品创建成功", expiredFixture.ok && Boolean(expiredFixture.id), JSON.stringify(expiredFixture));
 
 await page.reload({ waitUntil: "domcontentloaded" });

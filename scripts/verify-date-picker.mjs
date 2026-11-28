@@ -12,6 +12,7 @@
 
 import { launchChromium } from "./lib/browser.mjs";
 import { dismissBlockingDialogs } from "./lib/probe-auth.mjs";
+import { localDateString } from "./lib/local-day.mjs";
 
 const BASE = process.env.BASE_URL || "http://127.0.0.1:3001";
 const USER = process.env.PROBE_USER || "bgs";
@@ -106,7 +107,10 @@ try {
   check("End 跳到本周最后一天(周日)", endDay === 0, `${end.date} 是周${endDay}`);
 
   // ---------- 3 不能选到未来(购入日期的上限是今天) ----------
-  const today = new Date().toISOString().slice(0, 10);
+  // 「今天」必须按**本地日**算:应用 clamp 的是本地今天,而 `toISOString().slice(0,10)` 是 UTC 日 ——
+  // 在东八区的 00:00~08:00 之间比用户的今天早一天,这条断言就假红
+  // (2026-11-29 03:27 实测:焦点=2026-11-29、脚本的今天=2026-11-28)。CI 跑在 UTC 上所以没暴露。
+  const today = localDateString();
   for (let index = 0; index < 12; index += 1) await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(300);
   const clamped = await panelState();
