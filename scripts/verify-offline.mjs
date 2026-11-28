@@ -129,6 +129,12 @@ console.log(`      在线时列表里有:${itemName ?? "(没抓到物品名)"};�
 // (旧行为把**打开页面的时刻**记成同步时刻,两者差得越多越能证明它错;只差几百毫秒时
 // 断言会时红时绿 —— 那种检查等于没检查)。
 await page.waitForTimeout(2000);
+// 断网前记一份「服务端现状」:离线期间那些**没接队列**的写动作必须一个字节都没落库。
+// (文档里那条手工结论写着「且服务端数据不变」,这一条现在也由套件守着。)
+const serverBefore = await page.evaluate(async () => {
+  const rows = await (await fetch("/api/items?includeDeleted=1", { cache: "no-store" })).json();
+  return (Array.isArray(rows) ? rows : []).map((row) => `${row.id}:${row.restockPausedUntil ?? "-"}:${row.remainingPercent ?? "-"}:${row.quantity ?? "-"}`);
+});
 await context.setOffline(true);
 const offlinePage = await context.newPage();
 let offline = null;
@@ -254,11 +260,17 @@ const outboxRows = () => offlinePage.evaluate(async () => {
  * 装一个 role=status/alert 的观察器,把出现过的文字都留下来。
  */
 const startToastCollector = () => offlinePage.evaluate(() => {
+  // 存 {text, at}:`resetToasts()` 清空数组之后,**仍在屏幕上的旧提示**会被观察器再次采进来,
+  // 于是「这一步有没有提示」可能读到上一步的话(2026-11-29 实测:打勾那一步读到的是加成采购项的「已记下…」)。
+  // 带上时间戳,断言时只认「清空之后」出现的那些。
   window.__guiwuToasts = [];
   const collect = () => {
     document.querySelectorAll('[role="status"],[role="alert"]').forEach((node) => {
+      // 排除「离线 · 快照」横幅:它也用 role=status,混进来会让「某动作有没有提示」读到横幅而**假通过**
+      // (2026-11-29 实测:那条「离线打勾有没有说清还没保存」其实读到的是横幅)。
+      if (node.closest('[data-offline-banner]')) return;
       const text = (node.textContent || "").replace(/\s+/g, " ").trim();
-      if (text && !window.__guiwuToasts.includes(text)) window.__guiwuToasts.push(text);
+      if (text && !window.__guiwuToasts.some((row) => row.text === text)) window.__guiwuToasts.push({ text, at: Date.now() });
     });
   };
   collect();
@@ -266,10 +278,10 @@ const startToastCollector = () => offlinePage.evaluate(() => {
   window.__guiwuToastObserver = new MutationObserver(collect);
   window.__guiwuToastObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
 });
-const collectedToasts = () => offlinePage.evaluate(() => (window.__guiwuToasts || []).join(" ｜ "));
+const collectedToasts = (since = 0) => offlinePage.evaluate((sinceAt) => (window.__guiwuToasts || []).filter((row) => row.at >= sinceAt).map((row) => row.text).join(" | "), since);
 
 /** 每个动作前清空收集器 —— 否则上一步的 toast 会让下一步的断言「假装通过」。 */
-const resetToasts = () => offlinePage.evaluate(() => { window.__guiwuToasts = []; });
+const resetToasts = () => offlinePage.evaluate(() => { window.__guiwuToasts = []; return Date.now(); });
 
 /**
  * 等一条符合样式的提示出现(最多轮询 5 秒)。
@@ -279,7 +291,9 @@ const resetToasts = () => offlinePage.evaluate(() => { window.__guiwuToasts = []
 const waitForToast = async (pattern, timeoutMs = 5000) => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const text = await offlinePage.evaluate(() => Array.from(document.querySelectorAll('[role="status"],[role="alert"]')).map((node) => (node.textContent || "")).join(" | "));
+    const text = await offlinePage.evaluate(() => Array.from(document.querySelectorAll('[role="status"],[role="alert"]'))
+      .filter((node) => !node.closest('[data-offline-banner]'))
+      .map((node) => (node.textContent || "")).join(" | "));
     if (pattern.test(text)) return text;
     await offlinePage.waitForTimeout(200);
   }
@@ -289,7 +303,7 @@ const waitForToast = async (pattern, timeoutMs = 5000) => {
 /** 页面正文,但把 toast 的文字剔掉 —— 判"清单里有没有它"时不能把提示自己的话算进来。 */
 const pageTextWithoutToasts = () => offlinePage.evaluate(() => {
   let text = (document.body.innerText || "").replace(/\s+/g, " ");
-  (window.__guiwuToasts || []).forEach((toast) => { text = text.split(toast).join(" "); });
+  (window.__guiwuToasts || []).forEach((row) => { text = text.split(row.text).join(" "); });
   return text;
 });
 
@@ -385,38 +399,62 @@ await startToastCollector();
 }
 
 
-  // ---- 3b-3 还没接队列的动作:给采购项打勾(PATCH) ----
+  // ---- 3b-3 还没接队列的动作:卡片「更多操作 → 暂停补货提醒 7 天」(PATCH) ----
   // 队列现在接了三个动作(用掉 / 加入采购清单 / 录入物品),但**别的动作仍然是直发**。
-  // 断网时点它,必须说清"这一项还没保存",而且队列不许增加 —— 否则用户会以为打勾成功了。
+  // 断网时点它,必须说清"这一项还没保存",而且队列不许增加 —— 否则用户会以为改成功了。
+  //
+  // 为什么换掉原来那个「采购行里第一颗按钮」:实测它点下去**没有任何提示**(那颗按钮不是写动作),
+  // 而断言当时是靠 `/离线/` 假通过的 —— 探针物品的名字就叫「离线验收采购-…」,横幅里也有「离线」,
+  // 于是它读到的是横幅、或上一步「已记下…」的提示(2026-11-29 量到的就是后者)。
+  // 现在改走一条**确定**的路径,并且断言锚在文案本身(「离线状态」+「还没保存」)。
   const queuedBeforeToggle = await outboxRows();
   let toggleMessage = "";
   try {
-    await resetToasts();
-    const clicked = await offlinePage.evaluate((name) => {
-      // 找到这一行采购项,点它自己的那颗勾(行内的第一个按钮)
-      const row = Array.from(document.querySelectorAll("li, div, article")).find((node) => {
-        if (!(node.textContent || "").includes(name)) return false;
-        return Boolean(node.querySelector("button"));
-      });
-      if (!row) return false;
-      const button = row.querySelector("button");
-      if (!button) return false;
-      button.click();
-      return true;
-    }, sentinelShoppingName);
-    if (!clicked) throw new Error("没找到那条采购项的打勾按钮");
-    await offlinePage.waitForTimeout(2500);
-    toggleMessage = await waitForToast(/离线/);
+    const toggleResetAt = await resetToasts();
+    const paused = await offlinePage.evaluate(() => {
+      const cards = [...document.querySelectorAll("main .grid > div")];
+      for (const card of cards) {
+        const more = [...card.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("更多操作"));
+        if (!more) continue;
+        more.click();
+        return true;
+      }
+      return false;
+    });
+    if (!paused) throw new Error("页面上没有可用的「更多操作」按钮");
+    await offlinePage.waitForTimeout(900);
+    const pauseItem = offlinePage.getByRole("menuitem", { name: /暂停补货提醒/ });
+    if ((await pauseItem.count()) === 0) throw new Error("这张卡片的菜单里没有「暂停补货提醒」");
+    await pauseItem.click();
+    await offlinePage.waitForTimeout(3500);
+    // 只认「清空之后」出现的提示:旧提示可能还挂在屏幕上被再次采到
+    toggleMessage = (await waitForToast(/还没保存/)) || (await collectedToasts(toggleResetAt));
   } catch (error) {
     toggleMessage = "没量到:" + (error instanceof Error ? error.message.slice(0, 90) : String(error).slice(0, 90));
   }
-  check("离线打勾(还没接队列的动作):说清了是离线、还没保存", /离线/.test(toggleMessage), toggleMessage.slice(0, 200));
-  check("离线打勾:没有说「已保存」", !/已保存/.test(toggleMessage), toggleMessage.slice(0, 200));
+  // 断言锚在**文案本身**上,别用 /离线/ —— 横幅有「离线」,探针物品的名字里也有
+  check("离线改设置(还没接队列的动作):说清了是离线、还没保存", /离线状态/.test(toggleMessage) && /还没保存/.test(toggleMessage), toggleMessage.slice(0, 200));
+  check("离线改设置:没有说「已保存」", !/已保存/.test(toggleMessage), toggleMessage.slice(0, 200));
+  // 文案来自 lib/network-failure 的 OFFLINE_WRITE_MESSAGE。这里锚两句关键语义,而不是整句照抄:
+  // 「离线」+「还没保存」+「内容还在」。2026-11-29 之前文档里把**另一种**情况的话
+  // (「网络响应不完整,请重试;已保存的内容不会丢失」)写成了断网的提示 —— 那句话现在只用于
+  // 「响应被截断」(服务端很可能已经处理了)。断网时绝不能说「已保存」,这条由上面第二句守着。
+  check("离线改设置:说了「内容还在」或「恢复网络后再点一次」", /内容还在/.test(toggleMessage) || /恢复网络后/.test(toggleMessage), toggleMessage.slice(0, 200));
   const queuedAfterToggle = await outboxRows();
-  check("离线打勾:队列没有增加(它还没接队列)", queuedAfterToggle === queuedBeforeToggle, `队列 ${queuedBeforeToggle} → ${queuedAfterToggle}`);
+  check("离线改设置:队列没有增加(它还没接队列)", queuedAfterToggle === queuedBeforeToggle, `队列 ${queuedBeforeToggle} → ${queuedAfterToggle}`);
 
 // ---------- 4 恢复网络后回到可用状态 ----------
 await context.setOffline(false);
+// 离线期间那些「没接队列」的动作(暂停补货提醒等)一个字节都不该落库:
+// 与断网前记下的那份逐项比对(paused / remainingPercent / quantity)。
+{
+  const serverAfter = await offlinePage.evaluate(async () => {
+    const rows = await (await fetch("/api/items?includeDeleted=1", { cache: "no-store" })).json();
+    return (Array.isArray(rows) ? rows : []).map((row) => `${row.id}:${row.restockPausedUntil ?? "-"}:${row.remainingPercent ?? "-"}:${row.quantity ?? "-"}`);
+  });
+  const changed = serverBefore.filter((row) => !serverAfter.includes(row));
+  check("离线期间没接队列的改动没有落到服务端(数据不变)", changed.length === 0, `变了 ${changed.length} 项:${changed.slice(0, 3).join(" / ")}`);
+}
 await offlinePage.goto(`${BASE}/items`, { waitUntil: "domcontentloaded", timeout: 20000 });
 await offlinePage.waitForTimeout(2800);
 const online = await offlinePage.evaluate(() => ({
