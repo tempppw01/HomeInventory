@@ -273,6 +273,98 @@ try {
     `盘点=${audit.checklist} 空间卡=${cardCount(roomCard)}`,
   );
   check("盘点没把下级空间的东西混进本层核对表", audit.ok && !audit.childItemMentioned, `含下级物品=${audit.childItemMentioned}`);
+  // ---------------------------------------------------------------- 5 分类栏的数字必须等于「点下去真能看到几件」
+  // 由来(2026-11-29 家庭库实测):分类栏的数字算的是「不含快筛」的那份清单,
+  // 于是激活「需冷藏 3」之后,栏里还写着「全部分类 9 / 饮品 4」,点进去却只有 3 件 / 2 件 ——
+  // 数字和它引导你去的地方对不上(与这个套件守的「空间卡 N 件」是同一种病)。
+  {
+    const railView = async () => page.evaluate(() => {
+      const grid = [...document.querySelectorAll("main div.grid")].find((el) => el.className.includes("sm:grid-cols-2"));
+      const cards = grid ? [...grid.children].filter((el) => !/加载更多/.test(el.textContent || "")).length : 0;
+      const text = (document.querySelector("main")?.innerText || "").replace(/\s+/g, " ");
+      return {
+        cards,
+        header: Number((text.match(/(\d+) 件/) || [])[1] ?? NaN),
+        rail: [...document.querySelectorAll(".browse-rail-item")].map((el) => {
+          const lines = (el.innerText || "").split("\n").map((line) => line.trim()).filter(Boolean);
+          return { name: lines[0] ?? "", count: Number(lines[lines.length - 1] ?? NaN) };
+        }),
+      };
+    });
+    const clickRail = async (name) => {
+      await page.evaluate((target) => {
+        const el = [...document.querySelectorAll(".browse-rail-item")].find((node) => ((node.innerText || "").split("\n")[0] || "").trim() === target);
+        el?.click();
+      }, name);
+      await page.waitForTimeout(1400);
+    };
+    const toggleCold = async () => {
+      const done = await page.evaluate(() => {
+        const button = [...document.querySelectorAll("main button")].find((node) => /^需冷藏 \d+$/.test((node.textContent || "").trim()));
+        if (!button) return false;
+        button.click();
+        return true;
+      });
+      await page.waitForTimeout(1600);
+      return done;
+    };
+
+    await page.goto(`${BASE}/items`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(2600);
+    await dismissBlockingDialogs(page);
+
+    // 先造两件**必须冷藏**的物品(名字里带「酸奶」),分属两个分类 —— 这样一个分类里
+    // 会同时有冷藏的和不冷藏的,旧口径就会把不冷藏的那件也算进去。
+    const coldA = await api("POST", "/api/items", { name: `${STAMP}·冷藏酸奶`, category: "食品", type: "CONSUMABLE", quantity: 2, minQuantity: 0, remainingPercent: 100, unit: "盒", locationId: null, recordPurchase: false });
+    if (coldA.status === 201) created.items.push(coldA.body.id);
+    const coldB = await api("POST", "/api/items", { name: `${STAMP}·冷藏酸奶饮品`, category: "饮品", type: "CONSUMABLE", quantity: 2, minQuantity: 0, remainingPercent: 100, unit: "瓶", locationId: null, recordPurchase: false });
+    if (coldB.status === 201) created.items.push(coldB.body.id);
+    check("(前置)造出两件必须冷藏的探针物品", coldA.status === 201 && coldB.status === 201, `status=${coldA.status}/${coldB.status}`);
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(2600);
+    const coldOn = await toggleCold();
+    check("(前置)「需冷藏」快筛点得动", coldOn, "没找到那个 chip");
+    if (coldOn) {
+      const withCold = await railView();
+      const checked = [];
+      for (const entry of withCold.rail) {
+        await clickRail(entry.name);
+        const afterClick = await railView();
+        checked.push({ name: entry.name, chip: entry.count, cards: afterClick.cards, header: afterClick.header });
+      }
+      const mismatched = checked.filter((row) => row.chip !== row.cards || row.chip !== row.header);
+      check(
+        "开着「需冷藏」时,分类栏每条数字都等于点完之后看到的件数",
+        mismatched.length === 0,
+        mismatched.length ? JSON.stringify(mismatched) : JSON.stringify(checked),
+      );
+      // 反向(守卫,不是判别项):不加快筛时同一条不变量也要成立。
+      // 注意不能靠「再点一次需冷藏 chip」来关掉它 —— 点进某个空分类后 chip 自己会消失
+      // (它的数字来自当前筛选后的清单),第一版就是这么写的,第二次 toggle 静默失败、
+      // 量到的还是「开着」的状态。重新导航 = 组件重挂载 = 快筛状态归零。
+      await page.goto(`${BASE}/items`, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(2600);
+      const withoutCold = await railView();
+      const checkedOff = [];
+      for (const entry of withoutCold.rail) {
+        await clickRail(entry.name);
+        const afterClick = await railView();
+        checkedOff.push({ name: entry.name, chip: entry.count, cards: afterClick.cards, header: afterClick.header });
+      }
+      const mismatchedOff = checkedOff.filter((row) => row.chip !== row.cards || row.chip !== row.header);
+      check(
+        "不加快筛时,分类栏每条数字也等于点完之后看到的件数",
+        mismatchedOff.length === 0,
+        mismatchedOff.length ? JSON.stringify(mismatchedOff) : JSON.stringify(checkedOff),
+      );
+      check(
+        "快筛的计数没有被当成永久口径(关掉后只会更大或持平)",
+        withoutCold.rail.every((entry) => entry.count >= (withCold.rail.find((row) => row.name === entry.name)?.count ?? 0)),
+        `开=${JSON.stringify(withCold.rail)} 重开=${JSON.stringify(withoutCold.rail)}`,
+      );
+    }
+  }
 } finally {
   await cleanup();
 }

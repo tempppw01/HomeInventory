@@ -111,14 +111,24 @@ test("源码级守卫:分类轨道上的数必须等于点它之后看到的件�
   // 2026-11-28 真机实测:点空间「厨房」后屏幕 2 件,而轨道仍写「饮品 4」,点它只出 2 件。
   // 轨道要逐类计数,而且计数必须**排除分类本身**这一个条件 —— 否则选中某类之后,
   // 列表里只剩这一类,其他分类会变成 0 甚至从轨道上消失,用户就切不回去了。
+  //
+  // 2026-11-29 又量到同类问题,这条守卫当时**没挡住**:点亮「需冷藏 3」后清单变成 3 件,
+  // 而轨道仍写「全部分类 9 / 饮品 4」—— 清单尊重快筛,计数不尊重。
+  // 所以这里补第二个条件:计数基准必须和 shownItems 用同一套快筛口径。
   const view = readFileSync(new URL("../../src/components/views/items-view.tsx", import.meta.url), "utf8");
   const catAt = view.indexOf("const presentCategories = ");
   assert.ok(catAt > 0, "没找到 presentCategories");
   assert.match(view.slice(catAt, catAt + 200), /itemsIgnoringCategory/, "轨道的分类清单要按「排除分类条件」那份算");
+  const basisAt = view.indexOf("const basis = ");
+  assert.ok(basisAt > 0, "没找到分类计数的基准(basis)");
+  const basisBlock = view.slice(basisAt, view.indexOf("const count = category ===", basisAt));
+  assert.match(basisBlock, /itemsIgnoringCategory/, "计数基准要来自「排除分类条件」那份");
+  assert.doesNotMatch(basisBlock, /allItems/, "不要再从 allItems 数 —— 那是全屋那份,与点下去的结果不一致");
+  assert.match(basisBlock, /coldOnly[\s\S]{0,200}COLD/, "计数基准要跟着「只看需冷藏」走,否则栏里的数和点进去的件数对不上");
   const countAt = view.indexOf("const count = category ===");
   assert.ok(countAt > 0, "没找到每类计数");
   const countLine = view.slice(countAt, view.indexOf("\n", countAt));
-  assert.match(countLine, /itemsIgnoringCategory/, "每类的数要按「排除分类条件」那份算");
+  assert.match(countLine, /basis/, "每类计数要用上面那份基准");
   assert.doesNotMatch(countLine, /allItems/, "不要再从 allItems 数 —— 那是全屋那份,与点下去的结果不一致");
   const provider = readFileSync(new URL("../../src/components/app/app-provider.tsx", import.meta.url), "utf8");
   assert.match(provider, /categoryFilter: "ALL" \}/, "那份列表必须把分类条件置成 ALL(排除分类本身)");

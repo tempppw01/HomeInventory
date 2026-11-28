@@ -143,7 +143,14 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
   const usedUpChip = usedUpItems.length > 0 ? <Chip active={usedUpOnly} onClick={() => { setUsedUpOnly(!usedUpOnly); setColdOnly(false); }} ariaLabel={`已用完 ${usedUpItems.length} 件,只看已用完的物品`}>已用完 {usedUpItems.length}</Chip> : null;
   const coldChip = coldCount > 0 ? <Chip active={coldOnly} onClick={() => { setColdOnly(!coldOnly); setUsedUpOnly(false); }} ariaLabel={`需冷藏 ${coldCount},只看需冷藏的物品`}>需冷藏 {coldCount}</Chip> : null;
   const categoryButtons = categoryOptions.map((category) => {
-    const count = category === "ALL" ? itemsIgnoringCategory.length : category === "MEDICINE" ? itemsIgnoringCategory.filter((item) => isMedicineCategory(item.category)).length : itemsIgnoringCategory.filter((item) => item.category === category).length;
+    // 计数口径必须与「点下去真能看到几件」一致。
+    // 原先算的是 itemsIgnoringCategory(不含「只看需冷藏」/「只看已用完」这两个快筛),
+    // 于是激活「需冷藏 3」后,侧栏还写着「全部分类 9 / 饮品 4」,点进去却只有 3 件 / 2 件
+    // (2026-11-29 家庭库实测)。chip 集合保持不动(否则当前选中项可能整个消失),只修数字。
+    const basis = coldOnly && !usedUpOnly
+      ? itemsIgnoringCategory.filter((item) => item.storage === "COLD" || item.storage === "COLD_AFTER_OPEN")
+      : itemsIgnoringCategory;
+    const count = category === "ALL" ? basis.length : category === "MEDICINE" ? basis.filter((item) => isMedicineCategory(item.category)).length : basis.filter((item) => item.category === category).length;
     return <button key={category} type="button" className="browse-rail-item" data-active={categoryFilter === category} onClick={() => setCategoryFilter(category)}><span>{category === "ALL" ? "全部分类" : category === "MEDICINE" ? "医药(按用途)" : isMedicineCategory(category) ? medicineCategoryLabel(category) : category}</span><span className="browse-rail-count">{count}</span></button>;
   });
   return <>
