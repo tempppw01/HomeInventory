@@ -278,6 +278,62 @@ const login = async (page, reducedMotion = "no-preference") => {
   const afterBackdrop = await page.locator(".ai-chat-panel").count();
   check("AI 助手点击空白处可关闭", afterBackdrop === 0, `panels=${afterBackdrop}`);
 
+  // 5.5 对话到上限时必须说明「只保留最近 40 条」
+  // 由来(2026-11-29 读代码 + 实测):本地与服务端都只留最近 40 条,而且服务端是**整份替换**
+  // (deleteMany + 插入这批)—— 更早的对话会真的没了,而界面上一个字都没说,用户只会觉得「翻不到前面」。
+  // 这里把口径钉住:存进去的确实是 40 条,且界面确实说了那句。
+  {
+    const historyCall = async (method, body) => page.evaluate(async ({ method, body }) => {
+      const response = await fetch("/api/ai/chat/history", {
+        method,
+        headers: body ? { "content-type": "application/json" } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const text = await response.text();
+      let json = null;
+      try { json = text ? JSON.parse(text) : null; } catch { /* 非 JSON */ }
+      return { status: response.status, json };
+    }, { method, body });
+
+    const original = (await historyCall("GET")).json?.messages ?? [];
+    // 面板在「服务端没有记录」时会回落到 localStorage 的那份(设计如此),所以本地也要清一下,
+    // 否则后面「没到上限时不出现那句」会被上一次留下的本地副本干扰。
+    await page.evaluate(() => localStorage.removeItem("home-inventory-assistant-history-v2"));
+    const long = Array.from({ length: 45 }, (_, index) => ({ role: index % 2 === 0 ? "user" : "assistant", content: `验收探针对话 ${index + 1}`, attachments: [] }));
+    const put = await historyCall("PUT", { messages: long, expectedUpdatedAt: null });
+    check("(前置)能把对话写进去", put.status === 200, `status=${put.status}`);
+    const stored = (await historyCall("GET")).json?.messages ?? [];
+    check("服务端只留最近 40 条(上限就是上限)", stored.length === 40, `实际=${stored.length}`);
+    check("留下的是**最近**那批(第 6 条起,而不是最老的 40 条)", String(stored[0]?.content) === "验收探针对话 6", `首条=${String(stored[0]?.content)}`);
+
+    const launcher2 = page.locator('button[aria-label="打开归物助手"]:visible').first();
+    await launcher2.click();
+    await page.waitForTimeout(1800);
+    const panelText = await page.evaluate(() => (document.querySelector(".ai-chat-panel")?.innerText || "").replace(/\s+/g, " "));
+    check("对话到上限时界面说明「只保留最近 40 条」", /只保留最近 40 条/.test(panelText), panelText.slice(0, 200));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(600);
+
+    // 复原(这一步很重要:套件不该把别人家的对话清掉)
+    await historyCall("PUT", { messages: original, expectedUpdatedAt: null });
+    const restored = (await historyCall("GET")).json?.messages ?? [];
+    check("探针对话已复原(不留下、也不清空原有记录)", restored.length === original.length, `原有=${original.length} 复原后=${restored.length}`);
+
+    // 反面也要钉住:没到上限时**不许**出现那句。
+    // 不依赖「这库本来有多少条」——先清干净、只放 2 条,这样在空库和用了一阵的库上都成立。
+    await historyCall("PUT", { messages: [{ role: "user", content: "短对话 1", attachments: [] }, { role: "assistant", content: "短对话 2", attachments: [] }], expectedUpdatedAt: null });
+    await page.evaluate(() => localStorage.removeItem("home-inventory-assistant-history-v2"));
+    await launcher2.click();
+    await page.waitForTimeout(1800);
+    const shortText = await page.evaluate(() => (document.querySelector(".ai-chat-panel")?.innerText || "").replace(/\s+/g, " "));
+    check("对话没到上限时不出现那句(不能过度声明)", /短对话 2/.test(shortText) && !/只保留最近 40 条/.test(shortText), shortText.slice(0, 160));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(600);
+    await historyCall("PUT", { messages: original, expectedUpdatedAt: null });
+    const restoredAgain = (await historyCall("GET")).json?.messages ?? [];
+    check("短对话探针也已复原", restoredAgain.length === original.length, `原有=${original.length} 复原后=${restoredAgain.length}`);
+  }
+
   // 6. destructive confirmations use the in-app dialog now
   const confirms = [];
   const countNativeDialogs = (page) => {

@@ -47,11 +47,13 @@ function normalizeForCompare(message: ChatMessage) {
     ...(message.attachments && message.attachments.length ? { attachments: message.attachments.map(({ kind, name: attachmentName, url, text: attachmentText }) => ({ kind, name: attachmentName, url, text: attachmentText })) } : {}),
   };
 }
-function persistable(messages: ChatMessage[]) { return messages.filter((message) => !isGreeting(message)).slice(-40).map(normalizeForCompare); }
+/** 对话只保留最近这么多条(本地与服务端同一口径:服务端 PUT 会整份替换成这批)。 */
+const CHAT_HISTORY_LIMIT = 40;
+function persistable(messages: ChatMessage[]) { return messages.filter((message) => !isGreeting(message)).slice(-CHAT_HISTORY_LIMIT).map(normalizeForCompare); }
 function equals(a: ChatMessage[], b: ChatMessage[]) { return JSON.stringify(persistable(a)) === JSON.stringify(persistable(b)); }
 function mergeMessages(remote: ChatMessage[], local: ChatMessage[]) {
   const seen = new Set<string>();
-  return [...remote, ...local].filter((message) => { const key = JSON.stringify(persistable([message])[0]); if (seen.has(key)) return false; seen.add(key); return true; }).slice(-40);
+  return [...remote, ...local].filter((message) => { const key = JSON.stringify(persistable([message])[0]); if (seen.has(key)) return false; seen.add(key); return true; }).slice(-CHAT_HISTORY_LIMIT);
 }
 
 export function AiChat({ onClose, items = [], onOpenItem, seed, aiAvailable = true, canConfigureAi = false, onConfigureAi }: { onClose: () => void; items?: Array<{ id: string; name: string }>; onOpenItem?: (id: string) => void; seed?: string | null; aiAvailable?: boolean; canConfigureAi?: boolean; onConfigureAi?: () => void }) {
@@ -203,7 +205,7 @@ const fileInput = useRef<HTMLInputElement>(null); const scrollRef = useRef<HTMLD
     </ol>
   </div>
 )}
-<div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">{messages.map((message, index) => <div id={`chat-message-${index}`} key={`${message.role}-${index}`} className={`flex flex-col ${message.role === "user" ? "items-end" : "items-start"}`}><div className={`max-w-[90%] rounded-2xl px-3 py-2.5 text-sm leading-6 ${message.role === "user" ? "whitespace-pre-wrap text-[var(--on-primary)]" : "whitespace-pre-wrap"}`} style={message.role === "user" ? { background: "var(--primary)" } : { background: "var(--surface-soft)" }}>{message.attachments?.map((attachment, attachmentIndex) => <AttachmentPreview key={`${attachment.name}-${attachmentIndex}`} attachment={attachment} tone={message.role === "user" ? "dark" : "light"} />)}{plainChatText(message.content)}</div>{message.role === "assistant" && (<>
+<div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">{messages.length >= CHAT_HISTORY_LIMIT && <p className="mb-0 rounded-xl px-3 py-2 text-xs muted" style={{ background: "var(--surface-soft)" }}>只保留最近 {CHAT_HISTORY_LIMIT} 条对话,更早的不会同步到其他设备。</p>}{messages.map((message, index) => <div id={`chat-message-${index}`} key={`${message.role}-${index}`} className={`flex flex-col ${message.role === "user" ? "items-end" : "items-start"}`}><div className={`max-w-[90%] rounded-2xl px-3 py-2.5 text-sm leading-6 ${message.role === "user" ? "whitespace-pre-wrap text-[var(--on-primary)]" : "whitespace-pre-wrap"}`} style={message.role === "user" ? { background: "var(--primary)" } : { background: "var(--surface-soft)" }}>{message.attachments?.map((attachment, attachmentIndex) => <AttachmentPreview key={`${attachment.name}-${attachmentIndex}`} attachment={attachment} tone={message.role === "user" ? "dark" : "light"} />)}{plainChatText(message.content)}</div>{message.role === "assistant" && (<>
   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
     {mentionedItems(message.content, items).map((entry) => (
       <button
