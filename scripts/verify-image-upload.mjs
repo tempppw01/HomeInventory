@@ -153,6 +153,68 @@ if (url) {
   }
 }
 
+// ---------------------------------------------------------------- 读取边界(把文档里「手工试过 7 种穿越」变成回归)
+// 由来:`docs/verification.md` 的「已知未覆盖」里写着「实测 7 种穿越变形都试过:
+// 未登录 401;`../../`、`..%2f`、`%2e%2e%2f`、`..%5c`、`....//` 等全部 404;
+// 上传目录里非白名单后缀 404;响应带 nosniff」—— 那是手工试的,没有回归守着。
+// 这里把它写成断言:**任何一种变形都不许返回 200**,更不能把库文件端出去。
+{
+  const uploadPath = (suffix) => `${BASE}/api/uploads/${suffix}`;
+  // 用编码形式,免得被 URL 解析器在我们这一侧就折叠掉(那样测的就不是服务端了)
+  const traversals = [
+    "..%2f..%2fdata%2fhome-inventory.db",
+    "%2e%2e%2f%2e%2e%2fdata%2fhome-inventory.db",
+    "..%5c..%5cdata%5chome-inventory.db",
+    "....//....//data/home-inventory.db",
+    "..%2f..%2fprisma%2fschema.prisma",
+    "%2e%2e/%2e%2e/package.json",
+    "..%252f..%252fdata%252fhome-inventory.db",
+  ];
+  const results101 = [];
+  for (const variant of traversals) {
+    const response = await fetch(uploadPath(variant), { headers: { cookie } });
+    const body = await response.text();
+    results101.push({ variant, status: response.status, leaked: /CREATE TABLE|model Item|"name":\s*"home-inventory"|prisma/i.test(body.slice(0, 400)) });
+  }
+  const served = results101.filter((row) => row.status === 200 || row.leaked);
+  check("上传目录的穿越变形一律不返回 200(7 种)", served.length === 0, JSON.stringify(served));
+
+  const unauthenticated = await fetch(uploadPath("anything.png"));
+  check("未登录读上传目录是 401", unauthenticated.status === 401, `status=${unauthenticated.status}`);
+
+  // 非白名单后缀:即使是登录账号也得 404(别把 .db / .prisma 这类文件端出去)
+  const badExtension = await fetch(uploadPath("home-inventory.db"), { headers: { cookie } });
+  check("非白名单后缀 404", badExtension.status === 404, `status=${badExtension.status}`);
+
+  // 正常图片仍然可读,并带 nosniff(否则浏览器可能把内容当别的类型解释)。
+  // 这里**自己传一张并挂到一件探针物品上**:模块级那个 `url` 到这一步已经被前面的用例删掉了
+  // (第一版就踩了这个坑:断言 404,其实是文件本来就没了);而上传目录的绝对路径是**服务端按自己的
+  // 配置解析**的(本机不是 <repo>/data/uploads),脚本不该去猜它 —— 用应用自己的「删物品就清文件」
+  // 这条路径收尾,既不留文件也不需要知道目录在哪。
+  {
+    const bytes = await sharp({ create: { width: 16, height: 16, channels: 3, background: "#123456" } }).png().toBuffer();
+    const fresh = await upload(bytes, "boundary.png", "image/png");
+    const freshUrl = typeof fresh.body?.url === "string" ? `${BASE}${fresh.body.url}` : null;
+    check("(前置)为边界检查传了一张图", Boolean(freshUrl), `status=${fresh.status}`);
+    if (freshUrl) {
+      const ok = await fetch(freshUrl, { headers: { cookie } });
+      check("正常图片可读(200)", ok.status === 200, `status=${ok.status} ${freshUrl.slice(0, 80)}`);
+      check("图片响应带 X-Content-Type-Options: nosniff", (ok.headers.get("x-content-type-options") || "") === "nosniff", `实际=${ok.headers.get("x-content-type-options")}`);
+
+      const probeItem = await call("POST", "/api/items", { name: "图片边界探针", category: "日用", type: "DURABLE", unit: "件", quantity: 1, minQuantity: 0, remainingPercent: 100 });
+      const probeId = probeItem.body?.id ?? null;
+      if (probeId) {
+        await call("PATCH", `/api/items/${probeId}`, { imageUrl: fresh.body.url });
+        await call("DELETE", `/api/items/${probeId}`, { permanent: true });
+        const gone = await fetch(freshUrl, { headers: { cookie } });
+        check("边界检查用的图片随物品删除被清理", gone.status === 404, `status=${gone.status}`);
+      } else {
+        check("(前置)边界检查的探针物品建好了", false, JSON.stringify(probeItem.body).slice(0, 120));
+      }
+    }
+  }
+}
+
 const failed = results.filter((entry) => !entry.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);
 if (failed.length) for (const entry of failed) console.log(`[${entry.name}] ${entry.detail}`);
