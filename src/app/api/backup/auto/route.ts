@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { apiError, requireAdminUser } from "@/lib/api";
 import { localDateString } from "@/lib/local-date";
 import { BACKUP_KEEP, buildBackupPayload } from "@/lib/backup-payload";
-import { autoBackupFileName, BACKUP_FILE_PATTERN, backupDir, backupFileGroup, collectFileOrigins, databaseFingerprint, listBackupFiles, readBackupOrigin } from "@/lib/backup-files";
+import { autoBackupFileName, BACKUP_FILE_PATTERN, backupDir, backupFileGroup, collectFileOrigins, currentDatabaseFingerprint, listBackupFiles, readBackupOrigin } from "@/lib/backup-files";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,7 @@ export async function GET() {
       fileNames: files,
       latestFile: files.at(-1) ?? null,
       // 本库指纹:界面据此把「本机 / 另一份库」标在每一条上(文件名里的 6 位就是它)
-      database: databaseFingerprint(),
+      database: currentDatabaseFingerprint(),
       // 名字里**没写**来源的那几份(占着朴素名的、升级前的老备份),去内容里认一下是谁写的:
       // 只读每份文件末尾 256 字节。认不出来(老备份)就是 null,界面标「未标明来源」。
       fileOrigins: await collectFileOrigins(files, backupDir()),
@@ -42,7 +42,7 @@ export async function POST() {
     const dir = backupDir();
     await mkdir(dir, { recursive: true });
     // 名字可能带本库指纹:同一天已有**别的库**的备份占着朴素名时不能覆盖它(见 backup-files.ts 的文件头)。
-    const fingerprint = databaseFingerprint();
+    const fingerprint = currentDatabaseFingerprint();
     const target = path.join(dir, autoBackupFileName(today, fingerprint, await readBackupOrigin(path.join(dir, `home-inventory-${today}.json`))));
     // 负载里记下写它的库 —— 下一次(以及别的实例)据此判断这份备份能不能覆盖。
     await writeFile(target, JSON.stringify({ ...payload, database: fingerprint }, null, 2), "utf8");

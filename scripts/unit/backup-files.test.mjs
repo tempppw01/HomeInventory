@@ -19,6 +19,7 @@ import {
   backupFileGroup,
   BACKUP_FILE_PATTERN,
   collectFileOrigins,
+  currentDatabaseFingerprint,
   databaseFingerprint,
   isBackupFileName,
   readBackupOrigin,
@@ -33,9 +34,17 @@ test("库指纹:6 位小写十六进制,同一份库稳定、不同库不同", (
   assert.match(home, /^[0-9a-f]{6}$/);
   assert.equal(home, databaseFingerprint("file:../data/home-inventory.db"));
   assert.notEqual(home, probe);
-  // 没设 DATABASE_URL 也要有个确定的值(而不是抛错)
+  // 没设 DATABASE_URL 时也要有个确定的值(而不是抛错)。
+  // 这两条**必须只依赖显式参数**:先前 databaseFingerprint 的默认参数会去读 process.env.DATABASE_URL,
+  // 于是显式传 undefined 反而拿到环境里的那份指纹 —— 按文档跑完整验收(环境里给着 DATABASE_URL)就会红。
   assert.match(databaseFingerprint(undefined), /^[0-9a-f]{6}$/);
   assert.equal(databaseFingerprint(undefined), databaseFingerprint("(未设置)"));
+  // 环境变量给着的时候,currentDatabaseFingerprint() 取的就是它
+  const before = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = "file:../data/some-probe.db";
+  assert.equal(currentDatabaseFingerprint(), databaseFingerprint("file:../data/some-probe.db"));
+  if (before === undefined) delete process.env.DATABASE_URL;
+  else process.env.DATABASE_URL = before;
 });
 
 test("文件名:空位用朴素名(与历史行为一致)", () => {

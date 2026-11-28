@@ -59,6 +59,13 @@
 **509 条**(最近一次全绿)。`npm run test:unit` 会通过 `scripts/lib/register-alias.mjs` 注册 `@/` 别名解析,
 以便直接测引用了其他模块的文件。
 
+想一次跑完全部验收:`npm run test:all`(`BASE_URL` / `PROBE_PASS` 由环境给)。
+**它的清单是 `package.json` 的 `test:*` ∪ `ci.yml` 里跑到的套件**(去重,辅助脚本除外),所以不会出现「脚本说跑完了、实际少跑四十多个」那种事 ——
+2026-11-29 之前它就是手写 18 条、结尾却打印「全部套件通过」,而 CI 实际跑着 77 个;只按 `package.json` 派生还会漏掉 CI 里那 16 个(`verify-consume-chain`、`verify-image-assets`、`verify-schema-outdated` …)。
+需要专用环境、单实例跑不了的(空库旅程 / 空库购物清单 / 换机迁移 / 性能报告)会**列出来并说明原因**,
+结尾也据此改口径:跳过不为零时不再说「全部通过」,而是「已跑的 N 组通过;另有 M 个套件没有跑」。
+`sh scripts/run-all-tests.sh --list` 可以只看计划不执行。
+
 下面几张表的**条数**一栏,记的是**本机家用库(数据齐)跑出来的**数 —— 有些套件会按页面上的行数 /
 分支展开,数据少时打印得少。CI 用的是隔离库(数据少、AI 可能没配、上游可能可达),所以同一套件
 在 CI 日志里往往是更小的数,两边都算对:实测 `verify-a11y` 家用库 35 / CI 17、`verify-modals-a11y`

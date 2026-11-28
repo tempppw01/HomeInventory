@@ -51,9 +51,19 @@ export async function listBackupFiles(): Promise<string[]> {
 /**
  * 库指纹:DATABASE_URL 的短哈希 —— 同一份库永远同一个值,不同库(含探针库)不同。
  * 故意取哈希而不是原串:备份文件里/界面上都不该出现连接串(它带着口令)。
+ *
+ * 注意这里**故意不给默认参数**:`(undefined)` 明确表示「没设置」。
+ * 早先写成 `databaseUrl = process.env.DATABASE_URL` 时,显式传 undefined 会去读环境变量,
+ * 于是那条「没设 DATABASE_URL 时的指纹」的单测只在**环境里没有这个变量**时通过 ——
+ * 按文档跑一次完整验收(`DATABASE_URL` 是给着的)就会红(2026-11-29 实测)。
  */
-export function databaseFingerprint(databaseUrl: string | undefined = process.env.DATABASE_URL): string {
+export function databaseFingerprint(databaseUrl: string | undefined): string {
   return createHash("sha256").update(String(databaseUrl ?? "(未设置)")).digest("hex").slice(0, 6);
+}
+
+/** 当前实例的库指纹(读环境变量)。与上面那个分开,单测才能不受环境变量影响。 */
+export function currentDatabaseFingerprint(): string {
+  return databaseFingerprint(process.env.DATABASE_URL);
 }
 
 export type BackupOrigin = { exists: boolean; database: string | null };
