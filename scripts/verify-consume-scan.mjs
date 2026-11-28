@@ -110,6 +110,22 @@ const watchConsumePosts = (target) => {
     const after = await readItem(item.id);
     check("打开一次只消耗 1 件(不是 2 件)", Number(after?.quantity) === 2, `实际=${after?.quantity}`);
 
+    // ---------- 1.5 刷新页面不该再扣一件(手机锁屏 / 切走再回来常触发重载) ----------
+    // 由来(2026-11-29 实测):数量 3 → 首次扫码 2 → **刷新一下变 1**,而用户并没有扫第二下。
+    // 根因是 requestId 每次挂载都重新生成,而服务端本来就按它去重 —— 重载时沿用上一次那个号即可。
+    // 同时钉住反面:新一次扫码(新导航)仍然要扣 1 件,别把「刷新豁免」做成「永不扣」。
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(2600);
+    const afterReload = await readItem(item.id);
+    check("刷新同一页不会重复扣减", Number(afterReload?.quantity) === 2, `刷新前=2 刷新后=${afterReload?.quantity}`);
+    const reloadText = await page.evaluate(() => (document.querySelector("main")?.innerText || "").replace(/\n+/g, " | "));
+    check(
+      "刷新后的文案说的是「没有重复扣减」,不是又「已消耗 1 包」",
+      /没有重复扣减/.test(reloadText) && !/已消耗 1/.test(reloadText),
+      reloadText.slice(0, 200),
+    );
+
+
     // ---------- ② 再打开一次(相当于第二天再扫一次)再消耗 1 件 ----------
     await page.goto(`${BASE}/consume/${item.itemCode || item.id}`);
     await page.waitForTimeout(2600);
