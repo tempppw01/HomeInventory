@@ -654,6 +654,79 @@ const importToast = await page.evaluate(() => (window.__toastLog || []).join(" |
 check("导入整批失败时,提示里说得出「哪一行、为什么」", /第 1 行/.test(importToast) && /备注/.test(importToast), `toast="${importToast}"`);
 check("导入失败的原因里没有英文内部字样", importToast.length > 0 && !/expected|received|invalid|must contain|string must|nan/i.test(importToast), `toast="${importToast}"`);
 
+// ------------------------------------------------------------------------- 两个标签页同时操作
+// 由来:`docs/verification.md` 的「已知未覆盖」里挂着这条 ——
+// 「v0.1.30 手工探针确认行为正确(一处删掉、另一处正在编辑并保存时会明确报『找不到这条记录,
+//  可能已被删除』,且不关掉弹窗把用户的改动丢掉),但**没有**写成回归:驱动『另一处删除』
+//  需要在同一 context 开第二个标签页并在恰当时机操作,叠上自动弹层后不稳定」。
+// 2026-11-29 用真浏览器把它驱动起来了(context.newPage() 就是「另一个标签页」,共享登录态),
+// 行为确实正确 —— 那就别只留在文档里,写成回归。
+{
+  const twoTabName = `${PREFIX}双标签探针`;
+  const made = await page.evaluate(async (name) => {
+    const response = await fetch("/api/items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, category: "日用", type: "CONSUMABLE", unit: "个", quantity: 2, minQuantity: 0, remainingPercent: 100, notes: "原始备注" }),
+    });
+    const text = await response.text();
+    let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+    return { status: response.status, id: body?.id ?? null };
+  }, twoTabName);
+  check("(前置)双标签探针物品建好了", made.status === 201 && Boolean(made.id), JSON.stringify(made));
+
+  if (made.id) {
+    await page.goto(`${BASE}/items`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(2600);
+    // 打开这件物品的编辑弹窗(卡片上的「更多操作」→「编辑物品」)
+    await page.evaluate((name) => {
+      const card = [...document.querySelectorAll("main .grid > div")].find((el) => (el.innerText || "").includes(name));
+      [...(card?.querySelectorAll("button") ?? [])].find((b) => (b.getAttribute("aria-label") || "").includes("更多操作"))?.click();
+    }, twoTabName);
+    await page.waitForTimeout(800);
+    const editItem = page.getByRole("menuitem", { name: "编辑物品" });
+    check("(前置)卡片菜单里能打开编辑弹窗", (await editItem.count()) > 0, "");
+    if (await editItem.count()) {
+      await editItem.click();
+      await page.waitForTimeout(1400);
+      // 注意:对话框里的名称输入框**没有 type 属性**(`input[type=text]` 选不中,实测踩过)
+      const nameInput = page.locator('[role="dialog"] input.input:not([type="number"])').first();
+      const edited = `${twoTabName}-用户改过的名字`;
+      await nameInput.fill(edited);
+
+      // 另一个标签页(同一 context,共享登录态)从「另一处」把它永久删掉
+      const otherTab = await page.context().newPage();
+      await otherTab.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
+      await otherTab.waitForTimeout(1500);
+      const deleted = await otherTab.evaluate(async (id) => {
+        const response = await fetch(`/api/items/${id}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permanent: true }) });
+        return response.status;
+      }, made.id);
+      await otherTab.close();
+      check("(前置)另一个标签页把它删掉了", deleted === 200 || deleted === 204, `status=${deleted}`);
+
+      await page.getByRole("button", { name: /保存修改/ }).click();
+      await page.waitForTimeout(2400);
+      const state = await page.evaluate(() => {
+        const dialog = document.querySelector('[role="dialog"]');
+        const input = dialog?.querySelector("input.input");
+        return {
+          open: Boolean(dialog),
+          text: dialog ? (dialog.innerText || "").replace(/\s+/g, " ") : "(弹窗已关闭)",
+          value: input ? input.value : null,
+        };
+      });
+      check("保存时发现记录已被别处删掉,弹窗不关(不把用户的改动丢掉)", state.open, state.text.slice(0, 120));
+      check("并且明说「找不到这条记录,可能已被删除」", /找不到这条记录/.test(state.text), state.text.slice(-160));
+      check("用户改过的内容还在输入框里", state.value === edited, `输入框=${state.value}`);
+      // 收尾:它已被删掉,这里只需要确认弹窗能正常关掉,别让后面的清理被挡住
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(600);
+    }
+  }
+}
+
 // ------------------------------------------------------------------------- 清理
 const cleanup = await page.evaluate(async (prefix) => {
   const list = async () => {
