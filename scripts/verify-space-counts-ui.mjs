@@ -369,6 +369,78 @@ try {
   await cleanup();
 }
 
+// ---------------------------------------------------------------- 5 删空间:唯一的入口是卡片右键菜单
+// 由来:`docs/verification.md` 的「已知未覆盖」里挂着这条 ——
+// 「实测 Playwright 右键、按坐标右键、直接派发 contextmenu 都打不开菜单(三次),所以删空间的
+// 界面级断言没有写成回归」。2026-11-29 用真浏览器(mcp)复测:**菜单能打开**
+// (role=menu,四项:打开空间 / 编辑空间 / 复制空间名称 / 删除空间)—— 那次是自动化环境的假阴性。
+// 既然打得开,这条路径就必须有回归:它是删空间的**唯一**入口,坏了就是死路。
+{
+  const emptyName = `空间探针·待删${STAMP}`;
+  const busyName = `空间探针·有物${STAMP}`;
+  const emptyId = await addLocation(emptyName, null);
+  const busyId = await addLocation(busyName, null);
+  const busyItemId = await addItem(`${busyName}·里面的东西`, busyId, 1, 3);
+  await page.goto(`${BASE}/locations`, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(2600);
+  await dismissBlockingDialogs(page);
+
+  const cardOf = (name) => page.locator("main button.surface", { hasText: name }).first();
+  check("(前置)两个探针空间都出现在空间页上", (await cardOf(emptyName).count()) > 0 && (await cardOf(busyName).count()) > 0, "");
+
+  // 空空间:右键 → 菜单 → 确认 → 真的删掉
+  await cardOf(emptyName).click({ button: "right" });
+  await page.waitForTimeout(900);
+  const menuItems = await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].map((node) => (node.textContent || "").trim()));
+  check("右键空间卡片能打开菜单(这条以前被记成「自动化打不开」)", menuItems.length > 0, JSON.stringify(menuItems));
+  check("菜单里有「删除空间」", menuItems.includes("删除空间"), JSON.stringify(menuItems));
+
+  await page.getByRole("menuitem", { name: "删除空间" }).click();
+  await page.waitForTimeout(900);
+  const confirmText = await page.evaluate(() => (document.querySelector('[role="dialog"]')?.innerText || "").replace(/\s+/g, " "));
+  check("删除前会先问一句,并写出空间名", confirmText.includes(emptyName) && /确定删除空间/.test(confirmText), confirmText.slice(0, 160));
+  const confirmButton = page.locator('[role="dialog"] button').filter({ hasText: /确认删除|删除|确定/ }).last();
+  await confirmButton.click();
+  await page.waitForTimeout(2200);
+  const afterDelete = await page.evaluate(async () => {
+    const response = await fetch("/api/dashboard", { cache: "no-store" });
+    const text = await response.text();
+    let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+    return {
+      toast: [...document.querySelectorAll('[role="status"]')].map((node) => (node.textContent || "").trim()).join(" | "),
+      names: (body?.locations ?? []).map((row) => String(row.name)),
+    };
+  });
+  check("确认后空间真的被删掉(页面上与服务端都没有了)", !afterDelete.names.includes(emptyName), JSON.stringify(afterDelete.names.slice(-4)));
+  check("删除后给出明确反馈", /已删除/.test(afterDelete.toast), afterDelete.toast || "(没有提示)");
+
+  // 有物品的空间:不该问「确定吗」,而是说明「不能直接删除」,而且**不发删除请求**
+  const deletes = [];
+  const watchDelete = (request) => { if (request.method() === "DELETE" && request.url().includes("/api/locations")) deletes.push(request.url()); };
+  page.on("request", watchDelete);
+  await page.goto(`${BASE}/locations`, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(2400);
+  await cardOf(busyName).click({ button: "right" });
+  await page.waitForTimeout(900);
+  await page.getByRole("menuitem", { name: "删除空间" }).click();
+  await page.waitForTimeout(1000);
+  const blockedText = await page.evaluate(() => (document.querySelector('[role="dialog"]')?.innerText || "").replace(/\s+/g, " "));
+  page.off("request", watchDelete);
+  check("有物品的空间说的是「不能直接删除」,而不是问「确定吗」", /还有 1 件物品/.test(blockedText) && /不能直接删除/.test(blockedText), blockedText.slice(0, 200));
+  check("并且没有发那个注定被拒的删除请求", deletes.length === 0, `DELETE 次数=${deletes.length}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(700);
+  const stillThere = await dashboard();
+  check("空间与里面的物品都还在", (stillThere?.locations ?? []).some((row) => row.name === busyName) && (stillThere?.items ?? []).some((row) => row.id === busyItemId), "");
+
+  // 清掉这个「有物」空间(先把物品永久删掉,再删空间)
+  await api("DELETE", `/api/items/${busyItemId}`, { permanent: true });
+  await api("DELETE", `/api/locations/${busyId}`);
+  created.locations = created.locations.filter((id) => id !== emptyId && id !== busyId);
+  created.items = created.items.filter((id) => id !== busyItemId);
+}
+
 // ---------------------------------------------------------------- 4 收尾
 const after = await dashboard();
 const leftoverSpaces = (after?.locations ?? []).filter((entry) => entry.name.includes(STAMP));
