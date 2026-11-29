@@ -215,6 +215,31 @@ console.log("已清理");
     labelsOk,
     JSON.stringify(backupOptions ?? "(没找到这个下拉)").slice(0, 240),
   );
+  // 「导入物品」与「合并恢复备份」两个入口长得像,但语义完全不同:
+  // 导入是**批量新建**(同名也会新建一条),所以把导出的文件再导回同一个库,每件物品会变成两条;
+  // 而「合并恢复备份」是会去重的。实测确认过前者会翻倍,所以两个入口都写清了 title(2026-11-29)。
+  {
+    const entries = await page.evaluate(() => {
+      const titles = [...document.querySelectorAll("label[title]")].map((node) => ({
+        text: (node.textContent || "").replace(/\s+/g, "").slice(0, 20),
+        title: node.getAttribute("title") || "",
+      }));
+      return titles;
+    });
+    const importer = entries.find((row) => row.text.includes("导入物品"));
+    const restorer = entries.find((row) => row.text.includes("合并恢复备份"));
+    record(
+      "「导入物品」写清了它是批量新建(同名也会新建一条,不会合并)",
+      Boolean(importer) && /同名/.test(importer.title) && /新建/.test(importer.title),
+      JSON.stringify(importer ?? "(没找到这个入口)"),
+    );
+    record(
+      "「合并恢复备份」写清了它会去重(两个入口的差别一眼可见)",
+      Boolean(restorer) && /重复/.test(restorer.title) && /跳过/.test(restorer.title),
+      JSON.stringify(restorer ?? "(没找到这个入口)"),
+    );
+  }
+
   const backupHint = await page.evaluate(() => {
     const text = (document.body.innerText || "").replace(/\s+/g, " ");
     const index = text.indexOf("写这份备份的那个库");
