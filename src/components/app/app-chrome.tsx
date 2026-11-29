@@ -8,6 +8,7 @@ import type { Item } from "@/types";
 
 import { LoadingView, PageShell } from "@/components/ui-kit";
 import { Brand, assistantPositionStorageKey, mobileNavItems, navItems, type AssistantPosition } from "@/components/shared";
+import { clampAssistantPosition, type ViewportMetrics } from "@/lib/assistant-position";
 import { useApp } from "@/components/app/app-provider";
 import { pathForView } from "@/components/app/routes";
 import { APP_VERSION } from "@/lib/version";
@@ -206,14 +207,10 @@ function AssistantLauncher({ onOpen }: { onOpen: () => void }) {
   // as they scroll up, so taps land on the list instead of on the ball.
   const [dodging, setDodging] = useState(false);
 
-  const clampPosition = useCallback((candidate: AssistantPosition): AssistantPosition => {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const maxY = Math.max(edge, height - buttonSize - bottomClearance);
-    const y = Math.min(Math.max(candidate.y, edge), maxY);
-    const x = Math.min(Math.max(candidate.x, edge), Math.max(edge, width - buttonSize - edge));
-    return { x, y };
-  }, []);
+  // 夹取规则住在 lib/assistant-position 里(纯函数,有单测):拖到屏幕外、换个屏幕尺寸之后
+  // 「球还在看得见的地方」这件事就不再靠手拖验证了。
+  const metrics = useCallback((): ViewportMetrics => ({ width: window.innerWidth, height: window.innerHeight, buttonSize, edge, bottomClearance }), []);
+  const clampPosition = useCallback((candidate: AssistantPosition): AssistantPosition => clampAssistantPosition(candidate, metrics()), [metrics]);
 
   useEffect(() => {
     const restore = () => {
