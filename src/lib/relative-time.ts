@@ -19,13 +19,17 @@ export function relativeTimeText(value: string | Date | null | undefined, now: D
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} 小时前`;
 
-  // 小时级仍按真实经过时间表达;超过一天后,「昨天/几天前」按本地日历日计算,
-  // 不用 24 小时块,否则凌晨附近可能把前天误说成昨天。
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const dateDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const calendarDays = Math.round((today.getTime() - dateDay.getTime()) / 86400000);
-  if (calendarDays === 1) return "昨天";
-  if (calendarDays < 7) return `${calendarDays} 天前`;
+  // 天级一律按**真实经过时间**换算,不按日历日。
+  //
+  // 这里曾经改成「按本地日历日相减」,理由是「凌晨时会把前天说成昨天」;
+  // 但那会走向另一头:73 小时前(3 天零 1 小时)的记录会被说成「4 天前」——
+  // 界面上「上次补货」这类字段会被读成比实际更久以前,而 verify-item-detail
+  // 早就把「按时刻算(3 天前,不是 4 天前)」写成了断言。两种口径在
+  // 「跨零点但不足 24 小时」这一格必然冲突(日历数 = 经过天数 + 1),
+  // 所以只保留一条:**说「多久以前」就按经过时间说**。
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "昨天";
+  if (days < 7) return `${days} 天前`;
 
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }

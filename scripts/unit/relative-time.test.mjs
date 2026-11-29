@@ -28,12 +28,16 @@ test("一天到一周按天,昨天单独说", () => {
   assert.equal(relativeTimeText(ago(3 * 86400_000), NOW), "3 天前");
 });
 
-test("自然日切换后按日历日表达,不受 24 小时分段误导", () => {
-  const now = new Date(2026, 10, 19, 0, 30, 0);
-  const yesterdayEarly = new Date(2026, 10, 18, 0, 10, 0);
-  const twoDaysAgoLate = new Date(2026, 10, 17, 23, 55, 0);
-  assert.equal(relativeTimeText(yesterdayEarly, now), "昨天", "超过一天后遇到昨天按日历日标注");
-  assert.equal(relativeTimeText(twoDaysAgoLate, now), "2 天前", "日历上前天即使只过去 35 分钟也不能叫昨天");
+test("跨零点后仍按经过时间换算:3 天零 1 小时前就是「3 天前」,不能说成 4 天前", () => {
+  // 这一条对应 verify-item-detail 里「相对时间按时刻算(3 天前,不是 4 天前)」。
+  // 曾经把天级改成「按本地日历日相减」,结果 73 小时前会被说成「4 天前」——
+  // 「上次补货」读起来比实际更久;两种口径在「跨零点但不足 24 小时」这一格必然冲突,
+  // 所以只保留一条:说「多久以前」就按经过时间说。
+  const now = new Date(2026, 10, 30, 0, 12, 0);
+  assert.equal(relativeTimeText(new Date(now.getTime() - (3 * 86400_000 + 3600_000)), now), "3 天前");
+  const nearMidnight = new Date(2026, 10, 19, 0, 30, 0);
+  const twoDaysAgoLate = new Date(2026, 10, 17, 23, 55, 0); // 24 小时 35 分钟前
+  assert.equal(relativeTimeText(twoDaysAgoLate, nearMidnight), "昨天", "不足 48 小时就说昨天 —— 这是刻意的取舍");
 });
 
 test("超过一周给日期", () => {
