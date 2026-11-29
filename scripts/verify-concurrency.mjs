@@ -257,6 +257,36 @@ await cleanup();
   }
 }
 
+// ---------- 4 读写混在一起(「一家人同时在用」的那种压) ----------
+// 由来:这一套原来验的是**并发写**(重复建议 / 原子消耗),没有验过**读写混在一起**。
+// 而本项目默认是 SQLite 且 journal_mode=delete(不是 WAL):写者会挡住读者 ——
+// 实测(2026-11-29,本机 3002)20 并发写 + 20 并发读混着打,两轮都是 0 失败、0 锁错误,
+// 说明应用层的重试(withWriteRetry)确实兜住了。这里把这条**实测事实**变成断言:
+// 混合流量下不许出现 5xx、也不许把「database is locked」这类底层错误透给用户。
+// 真机上的意义很直接:家里几个人同时用(一个在扫码消耗、一个在加采购项、一个在看报表),
+// 谁都不该看到「服务器开小差了」。
+{
+  const stamp = `${Date.now().toString(36).slice(-5)}`;
+  const mixed = [];
+  const created = [];
+  for (let index = 0; index < 20; index += 1) {
+    mixed.push(call("POST", "/api/items", { name: `并发混合-${stamp}-${index}`, category: "日用", type: "DURABLE", unit: "件", quantity: 1, minQuantity: 0, remainingPercent: 100 }));
+    mixed.push(call("GET", "/api/items?includeDeleted=1"));
+  }
+  const settled = await Promise.all(mixed);
+  const statuses = settled.map((row) => row?.status ?? -1);
+  const bad = settled.filter((row) => (row?.status ?? 0) >= 500);
+  const locked = settled.filter((row) => /database is locked|SQLITE_BUSY/i.test(row?.text ?? ""));
+  check("读写混在一起打:没有 5xx", bad.length === 0, `状态分布=${JSON.stringify(statuses.reduce((map, code) => { map[code] = (map[code] ?? 0) + 1; return map; }, {}))}`);
+  check("读写混在一起打:没有把「database is locked」透给用户", locked.length === 0, locked.slice(0, 2).map((row) => String(row?.text).slice(0, 120)).join(" | "));
+
+  const list = await call("GET", "/api/items?includeDeleted=1");
+  const rows = Array.isArray(list.body) ? list.body : (list.body?.items ?? []);
+  for (const row of rows.filter((entry) => String(entry.name).startsWith(`并发混合-${stamp}-`))) created.push(row.id);
+  for (const id of created) await call("DELETE", `/api/items/${id}`, { permanent: true });
+  check("混合压测造的探针物品已清理", created.length > 0, `清理 ${created.length} 件(若为 0 说明并发写都没成功,上面的断言也该红)`);
+}
+
 await cleanup();
 
 const failed = results.filter((entry) => !entry.ok);
