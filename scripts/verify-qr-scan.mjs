@@ -138,6 +138,71 @@ if ((await scanEntry.count()) === 1 && qr.pngBase64) {
   }
 }
 
+// ---------- 3 相机拿不到时,说了什么(模拟「用户拒绝」与「没有摄像头」两种) ----------
+// 由来:`docs/verification.md` 把「相机 / 屏幕共享扫码」记为未覆盖(需要真实摄像头与权限)。
+// **硬件确实没法在 CI 里造**,但「拿不到相机时界面说了什么」完全可以验 —— 而这恰恰是用户真正会遇到的:
+// 手机浏览器点「不允许」、电脑没有摄像头、开会时摄像头被别的程序占用。
+// 做法:用 `addInitScript` 在页面脚本之前把 `getUserMedia` 换成一个按指定名字拒绝的实现
+// (明确模拟,不是真去申请设备),然后点「相机」,看它有没有给出**能照做**的话。
+{
+  const scenarios = [
+    { name: "用户拒绝权限(NotAllowedError)", code: "NotAllowedError", expect: /没有获得相机权限/, alt: /「重试」/ },
+    { name: "设备上没有摄像头(NotFoundError)", code: "NotFoundError", expect: /没有检测到可用的摄像头/, alt: /「重试」|「图片」|「手动」/ },
+  ];
+  for (const scenario of scenarios) {
+    const fresh = await context.newPage();
+    await fresh.addInitScript((code) => {
+      // 明确模拟:让 getUserMedia 以指定的名字失败(等价于用户点了「不允许」/没有设备)
+      const reject = () => Promise.reject(new DOMException("模拟的设备失败", code));
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: { getUserMedia: reject, getDisplayMedia: reject, enumerateDevices: () => Promise.resolve([]), addEventListener() {}, removeEventListener() {} },
+      });
+    }, scenario.code);
+    await fresh.goto(`${BASE}/audit`, { waitUntil: "domcontentloaded" });
+    await fresh.waitForTimeout(2600);
+    await dismissBlockingDialogs(fresh);
+    const entry = fresh.locator('button[aria-label="扫码盘点"]:visible').first();
+    if ((await entry.count()) === 0) {
+      check(`${scenario.name}:能找到扫码入口`, false, "没找到扫码按钮");
+      await fresh.close();
+      continue;
+    }
+    await entry.click();
+    await fresh.waitForTimeout(1200);
+    const cameraChip = fresh.locator('[role="dialog"] [data-source-chip="camera"]').first();
+    const chipFallback = cameraChip.count ? await cameraChip.count() : 0;
+    if (chipFallback === 0) {
+      check(`${scenario.name}:弹窗里有「相机」一档`, false, "没找到相机 chip");
+      await fresh.close();
+      continue;
+    }
+    await cameraChip.click();
+    await fresh.waitForTimeout(2200);
+    const view = await fresh.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      const text = (dialog?.innerText || "").replace(/\s+/g, " ");
+      return {
+        text,
+        retry: Boolean([...(dialog?.querySelectorAll("button") ?? [])].find((b) => (b.textContent || "").includes("重试"))),
+        chips: [...(dialog?.querySelectorAll("[data-source-chip]") ?? [])].map((b) => (b.textContent || "").trim()),
+      };
+    });
+    check(`${scenario.name}:给出了能照做的中文说明`, scenario.expect.test(view.text), view.text.slice(0, 220));
+    check(`${scenario.name}:提供了「重试」或其它可用方式`, scenario.alt.test(view.text) && view.retry, `retry=${view.retry} 文案=${view.text.slice(0, 160)}`);
+    check(`${scenario.name}:别的扫描方式还在(没有被卡死在这一档)`, view.chips.includes("图片") && view.chips.includes("手动"), JSON.stringify(view.chips));
+    // 「没有假装扫到了什么」:计数必须还是 0,而且不出现「识别成功」这类话。
+    // (第一版写成 !/已盘点|识别成功/ 就红了 —— 弹窗里本来就有「已盘点 0 个」这个计数器,
+    //  那是界面文字,不是假成功。断言要盯着「有没有真的多盘点出一件」。)
+    check(
+      `${scenario.name}:没有假装扫到了什么(计数仍是 0、也不说识别成功)`,
+      /已盘点 0 个/.test(view.text) && !/识别成功|已识别出|已记入|已盘点 1 /.test(view.text),
+      view.text.slice(0, 160),
+    );
+    await fresh.close();
+  }
+}
+
 const failed = results.filter((entry) => !entry.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);
 if (failed.length) for (const entry of failed) console.log(`[${entry.name}] ${entry.detail}`);
