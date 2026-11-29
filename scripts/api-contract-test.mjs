@@ -685,9 +685,7 @@ if (!process.argv.includes("--keep")) {
     if (!res) return 0;
     const body = await res.json().catch(() => null);
     const rows = Array.isArray(body) ? body : body?.[listKey] ?? [];
-    let removed = 0;
-    for (const row of rows.filter((entry) => String(entry?.[matchKey] ?? "").startsWith(PREFIX))) removed += 1;
-    return removed;
+    return rows.filter((entry) => String(entry?.[matchKey] ?? "").startsWith(PREFIX)).length;
   };
   const dash = await (await fetchWithRetry(`${BASE}/api/dashboard`, { headers: { cookie: cookies } })).json().catch(() => ({}));
   for (const row of (dash.shopping ?? []).filter((entry) => String(entry.name ?? "").startsWith(PREFIX))) {

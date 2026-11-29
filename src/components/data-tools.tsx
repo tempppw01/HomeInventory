@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-html-link-for-pages */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { MAX_BACKUP_BYTES, backupTooLargeMessage } from "@/lib/backup-limits";
 import { backupFileOptionLabel, backupFileSourceFingerprint } from "@/lib/backup-label";
 import { DatabaseBackup, X, Download, Upload, Users, UserPlus, History, ShieldCheck } from "lucide-react";
@@ -23,13 +23,19 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
   // 自动备份状态:界面上要能看出它有没有在跑(此前完全没有显示)。
   // `database` 是**本库指纹**:文件名里的 6 位十六进制就是它,界面据此把「本机 / 另一份库」标清楚。
   const [autoBackup, setAutoBackup] = useState<{ lastAutoBackupAt: string | null; keep: number; files: number; fileNames?: string[]; database?: string | null; fileOrigins?: Record<string, string | null>; stale: boolean } | null>(null);
-  const load = () => { fetch("/api/members").then((r) => r.json()).then(setMembers).catch(() => undefined);
-    if (role === "ADMIN") fetch("/api/backup/auto").then((r) => (r.ok ? r.json() : null)).then((data) => data && setAutoBackup(data)).catch(() => undefined); fetch("/api/activity").then((r) => {
-  const header = r.headers.get("x-total-count");
-  if (header && /^\d+$/.test(header)) setActivityTotal(Number(header));
-  return r.json();
-}).then(setActivity).catch(() => undefined); };
-  useEffect(load, []);
+  // `load` 依赖 role(管理员才拉自动备份那两项),所以用 useCallback 固定下来并作为 effect 的依赖:
+  // 此前写成 useEffect(load, []),而 load 里读了 role —— 角色稍后到位(会话异步加载完)时,
+  // 这个 effect 不会再跑一次,数据就停在「按空角色拉的那一份」。lint 也一直在报这条。
+  const load = useCallback(() => {
+    fetch("/api/members").then((r) => r.json()).then(setMembers).catch(() => undefined);
+    if (role === "ADMIN") fetch("/api/backup/auto").then((r) => (r.ok ? r.json() : null)).then((data) => data && setAutoBackup(data)).catch(() => undefined);
+    fetch("/api/activity").then((r) => {
+      const header = r.headers.get("x-total-count");
+      if (header && /^\d+$/.test(header)) setActivityTotal(Number(header));
+      return r.json();
+    }).then(setActivity).catch(() => undefined);
+  }, [role]);
+  useEffect(() => { load(); }, [load]);
 
   // 自动备份状态单独拉:渲染期不能调 Date.now()(react-hooks/purity),所以在这里算好「是否过期」。
   useEffect(() => {

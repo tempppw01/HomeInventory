@@ -171,7 +171,6 @@ if (!itemId) {
   check("管理员能从详情页进入 AI 配置", false, "同上");
 } else {
   at = "详情页 AI 入口";
-  const e0 = consoleErrors.length, b0 = badResponses.length;
   await page.goto(`${BASE}/items/${itemId}`, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(2000);
   const aiAvailable = await page.evaluate(async () => {

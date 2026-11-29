@@ -47,7 +47,6 @@ const shoppingById = (id) => prisma.shoppingItem.findUnique({ where: { id }, sel
 const lastConsume = (itemId) => prisma.activityLog.findFirst({ where: { itemId, action: "CONSUME" }, orderBy: { createdAt: "desc" }, select: { id: true, undoneAt: true, percentBefore: true, percentAfter: true } });
 
 const cleanup = { items: [], shopping: [], locations: [] };
-let exitCode = 0;
 
 try {
   // ---------- 0 前置:两边必须是同一个库 ----------
