@@ -23,6 +23,23 @@ test("首尾有空格也加引号(避免表格软件吃掉)", () => {
   assert.equal(csvStringify(["a"], [[" 前后有空格 "]]), 'a\r\n" 前后有空格 "');
 });
 
+test("以 = + @ 开头的文本会被中和,避免表格软件当公式执行", () => {
+  // 导出给用户的是要拿 Excel / WPS 打开的文件,而名称与备注都是自由文本。
+  // 不中和的话,`=1+1`、`=HYPERLINK(...)` 打开时会被当公式跑起来(CSV 注入)。
+  assert.equal(csvStringify(["名称"], [["=1+1"]]), "名称\r\n'=1+1");
+  assert.equal(csvStringify(["备注"], [["@SUM(A1)"]]), "备注\r\n'@SUM(A1)");
+  assert.equal(csvStringify(["名称"], [["+86 13800000000"]]), "名称\r\n'+86 13800000000");
+  assert.equal(csvStringify(["名称"], [["-2+3"]]), "名称\r\n'-2+3");
+  // 普通负数与正常文本不受影响(否则数量、单价会被加上前缀)
+  assert.equal(csvStringify(["数量"], [[-5]]), "数量\r\n-5");
+  assert.equal(csvStringify(["单价"], [[-12.5]]), "单价\r\n-12.5");
+  assert.equal(csvStringify(["名称"], [["可乐"]]), "名称\r\n可乐");
+});
+
+test("中和后的单元格仍是合法 CSV(含逗号 / 引号时照样加引号并翻倍)", () => {
+  assert.equal(csvStringify(["名称"], [['=JOIN(",",A1:A2)']]), `名称\r\n"'=JOIN("","",A1:A2)"`);
+});
+
 test("BOM 与行数工具", () => {
   const text = withBom(csvStringify(["a"], [["1"], ["2"]]));
   assert.equal(text.charCodeAt(0), 0xfeff);

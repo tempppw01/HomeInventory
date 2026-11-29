@@ -1,4 +1,5 @@
 import { localDateString } from "@/lib/local-date";
+import { restoreSpreadsheetCell } from "@/lib/csv";
 // CSV 导入 —— 让「导出 CSV」的文件能重新导回来。
 //
 // 之前物品页能导出 CSV,但导入只接受应用自己生成的 JSON,导出的表格改完再传回来会失败。
@@ -151,7 +152,9 @@ export function csvToItems(text: string, limit = 1000): { items: CsvItemRow[]; i
     }
     const record: Record<string, string> = {};
     columns.forEach((key, columnIndex) => {
-      if (key) record[key] = (cells[columnIndex] ?? "").trim();
+      // 去掉导出时为「防止表格软件当公式执行」加的 ' 前缀(见 lib/csv 的 neutralizeSpreadsheetCell);
+      // 只撤销我们自己加的那种,用户真写了 ' 的值不受影响。
+      if (key) record[key] = restoreSpreadsheetCell((cells[columnIndex] ?? "").trim());
     });
 
     const name = record.name ?? "";

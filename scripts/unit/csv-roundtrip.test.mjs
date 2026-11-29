@@ -75,6 +75,19 @@ test("缺失的层级会被补出来,且父在前(与导出路径格式一致)",
   assert.equal(plan.creations[1].parentPath, "厨房/抽屉");
 });
 
+test("公式开头的名称/备注:导出时中和,导回来逐字一致", () => {
+  // 导出侧会给 `= + @`(以及后面不是纯数字的 `-`)开头的文本加一个 `'` 前缀,
+  // 免得 Excel / WPS 打开备份文件时把它当公式执行;导入侧必须对称地去掉,
+  // 否则「导出→导入」会把多出来的 `'` 留在名称或备注里。
+  const tricky = ["=1+1", "@SUM(A1)", "+86 13800000000", "-2+3"];
+  const text = csvStringify(EXPORT_HEADER, tricky.map((name, index) => [name, 1, "件", "日用", "耐用品", "", 100, "", "", "", `INV-X${index}`, name]));
+  assert.match(text, /'=1\+1/, "导出侧确实中和了");
+  const { items, issues } = csvToItems(text);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(items.map((item) => item.name), tricky, "导回来仍是原文,没有多一个 '");
+  assert.deepEqual(items.map((item) => item.notes), tricky);
+});
+
 test("界面显示用「 / 」、CSV 用「/」—— 两种写法都能解析回同一层级", () => {
   // 用户照界面上的写法手填「厨房 / 吊柜」也得认
   assert.deepEqual(parseLocationPath("厨房 / 吊柜"), ["厨房", "吊柜"]);
