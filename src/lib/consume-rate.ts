@@ -14,11 +14,6 @@ import type { Prisma } from "@prisma/client";
 /** 日均消耗的统计窗口(天)。 */
 export const CONSUME_RATE_WINDOW_DAYS = 30;
 
-/** 近 30 天「真正生效」的消耗次数 —— 已撤销的不计。 */
-export async function countRecentConsumes(tx: Prisma.TransactionClient, itemId: string, now: number = Date.now()) {
-  return (await recentConsumeRows(tx, itemId, now)).length;
-}
-
 /**
  * 近 30 天「真正生效」的消耗流水 —— 已撤销的不计,连余量变化一起取出来。
  *

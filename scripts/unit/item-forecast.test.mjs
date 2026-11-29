@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { daysLeftFor, restockForecast, normalizeItemName, duplicateGroups, learnConsumeRate, FORECAST_LABEL } from "../../src/lib/item-forecast.ts";
+import { daysLeftFor, restockForecast, normalizeItemName, duplicateGroups, FORECAST_LABEL } from "../../src/lib/item-forecast.ts";
 
 const item = (patch) => ({
   id: patch.id ?? "x",
@@ -107,50 +107,10 @@ test("名字不同不会误判为重复", () => {
   assert.deepEqual(groups, []);
 });
 
-test("少于两次事件不学习消耗速度", () => {
-  const now = Date.now();
-  assert.equal(learnConsumeRate([{ at: now, units: 2 }], now), null);
-  assert.equal(learnConsumeRate([], now), null);
-});
-
-test("按事件跨度学习日均消耗", () => {
-  const now = Date.now();
-  const day = 86400000;
-  // 10 天内用掉 10 个单位 → 约 1/天
-  const events = [0, 3, 6, 10].map((offset) => ({ at: now - offset * day, units: 2.5 }));
-  const rate = learnConsumeRate(events, now);
-  assert.ok(rate > 0.8 && rate < 1.3, );
-});
-
-test("now 之后的未来事件不计入,避免预测消耗速度被虚高", () => {
-  const now = Date.now();
-  const day = 86400000;
-  const events = [
-    { at: now - 10 * day, units: 10 },
-    { at: now - 5 * day, units: 5 },
-    { at: now + day, units: 1000 },
-  ];
-  assert.equal(learnConsumeRate(events, now), 1.5);
-});
-
-test("无效时间或非有限用量不会污染消耗速度", () => {
-  const now = Date.now();
-  const day = 86400000;
-  const events = [
-    { at: now - 10 * day, units: 10 },
-    { at: now - 5 * day, units: 5 },
-    { at: Number.NaN, units: 999 },
-    { at: now - day, units: Number.POSITIVE_INFINITY },
-  ];
-  assert.equal(learnConsumeRate(events, now), 1.5);
-});
-
-test("窗口外的旧事件不计入", () => {
-  const now = Date.now();
-  const day = 86400000;
-  const rate = learnConsumeRate([{ at: now - 60 * day, units: 10 }, { at: now - 2 * day, units: 1 }], now);
-  assert.equal(rate, null);
-});
+// 注意:「日均消耗」的学习算法不在这个模块里,已并入 src/lib/consume-rate.ts
+// (唯一一份:窗口内单位数 ÷ 30 天)。它原先在这里的 learnConsumeRate 用「总量 ÷ 距今跨度」,
+// 与按件消耗的「条数 ÷ 30」分母不同,同一个字段两套量纲、一次点击就让预测跳几十倍;
+// 合并后这里那份已无调用点,连同它的用例一起删除。
 
 test("空名单不报错", () => {
   assert.deepEqual(duplicateGroups([]), []);

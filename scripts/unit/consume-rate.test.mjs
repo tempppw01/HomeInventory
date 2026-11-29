@@ -12,6 +12,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   unitsForConsumeRow,
@@ -69,6 +70,18 @@ test("余量型流水按「当时的包装量」还原,不受之后按件消耗�
   assert.equal(consumeUnitsFrom([percent, piece], 9), 5.5);
   // 没有余量流水时就是「条数」本身
   assert.equal(consumeUnitsFrom([piece, piece], 8), 2);
+});
+
+test("消耗速度只有一份算法:item-forecast 不再自带 learnConsumeRate", () => {
+  // 留一份注释都容易被人再抄回来,所以这里钉住:耗速的学习只在 consume-rate,
+  // 余量路径(item-update)必须走 refreshConsumeRate,而不是自己再算一遍。
+  const forecast = readFileSync(new URL("../../src/lib/item-forecast.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(forecast, /export function learnConsumeRate/);
+  const update = readFileSync(new URL("../../src/lib/item-update.ts", import.meta.url), "utf8");
+  assert.match(update, /refreshConsumeRate/);
+  assert.doesNotMatch(update, /learnConsumeRate\s*\(/);
+  const lib = readFileSync(new URL("../../src/lib/consume-rate.ts", import.meta.url), "utf8");
+  assert.equal((lib.match(/export async function refreshConsumeRate/g) ?? []).length, 1);
 });
 
 test("窗口平均:用掉的量 ÷ 30 天,与「每月花费 = rate × 30 × 单价」自洽", () => {
