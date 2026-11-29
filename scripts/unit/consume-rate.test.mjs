@@ -1,19 +1,24 @@
-// 「重算日均消耗」时每条流水折算多少用量 —— 纯函数单测:
+// 「重算日均消耗」的单位换算 —— 纯函数单测:
 //   npm run test:unit
 //
-// 由来(实测代码):recordConsumeFromUpdate 要把最近 30 天的消耗流水换算成
-// learnConsumeRate 需要的 { at, units },而它此前把**本次这次**的等效用量套给了
-// 窗口内每一条历史流水 —— 流水里明明存着 percentBefore / percentAfter。
-// 后果:一次小额消耗(25%→20%,4 瓶装 = 0.2 瓶)会把之前那次大额消耗(50%→25% = 1 瓶)
-// 也说成 0.2 瓶,于是「还能用几天」「每月花费」都被算得太乐观。
+// 由来(2026-11-30 实测代码):同一个 consumeRate 字段有两套分母不同的算法 ——
+//   · 按件消耗(手动 / 扫码 / 撤销)走「条数 ÷ 30」;
+//   · 按余量记录(item-update)走 learnConsumeRate 的「总量 ÷ 距今跨度」。
+// 后果是一次点击就能让预测跳几十倍:4 瓶装、10 件装的同一件东西,
+// 批量把余量 100%→50% 后 rate=5 单位/天(「还能用 2 天」),再点一次「用掉 1 件」,
+// rate 变成 2/30=0.067(「还能用 150 天」)。
+// 现在只有一套:**每行流水折算成单位数(记了余量变化的按自己的落差×数量,否则算 1 件),
+// 合计 ÷ 固定 30 天窗口**。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { unitsForConsumeRow, consumptionEventsFrom, CONSUME_RATE_WINDOW_DAYS } from "../../src/lib/consume-rate.ts";
-import { learnConsumeRate } from "../../src/lib/item-forecast.ts";
-
-const DAY = 86400000;
+import {
+  unitsForConsumeRow,
+  consumeUnitsFrom,
+  consumeRateFrom,
+  CONSUME_RATE_WINDOW_DAYS,
+} from "../../src/lib/consume-rate.ts";
 
 test("每条流水用自己的余量变化折算,不用本次的幅度", () => {
   // 4 瓶装:50%→25% 用掉 1 瓶;25%→20% 用掉 0.2 瓶
@@ -21,10 +26,12 @@ test("每条流水用自己的余量变化折算,不用本次的幅度", () => {
   assert.equal(unitsForConsumeRow({ percentBefore: 25, percentAfter: 20 }, 4, 0.2), 0.2);
 });
 
-test("缺百分比的老记录退回本次值(不猜、也不丢)", () => {
-  assert.equal(unitsForConsumeRow({}, 4, 0.35), 0.35);
-  assert.equal(unitsForConsumeRow({ percentBefore: null, percentAfter: 20 }, 4, 0.35), 0.35);
-  assert.equal(unitsForConsumeRow({ percentBefore: 80, percentAfter: null }, 4, 0.35), 0.35);
+test("没记余量变化的流水按 1 个单位(按件消耗一次 = 用掉一件)", () => {
+  assert.equal(unitsForConsumeRow({}, 4, 1), 1);
+  assert.equal(unitsForConsumeRow({ percentBefore: null, percentAfter: 20 }, 4, 1), 1);
+  assert.equal(unitsForConsumeRow({ percentBefore: 80, percentAfter: null }, 4, 1), 1);
+  // 数量为 0 或落差算不出正数时也退回 1,不会算出 0 个单位把速度抹平
+  assert.equal(unitsForConsumeRow({ percentBefore: 50, percentAfter: 25 }, 0, 1), 1);
 });
 
 test("越界或反向的百分比不当成用量依据", () => {
@@ -35,34 +42,42 @@ test("越界或反向的百分比不当成用量依据", () => {
     { percentBefore: -5, percentAfter: -10 },
     { percentBefore: Number.NaN, percentAfter: 10 },
   ]) {
-    assert.equal(unitsForConsumeRow(row, 4, 0.5), 0.5, JSON.stringify(row));
+    assert.equal(unitsForConsumeRow(row, 4, 1), 1, JSON.stringify(row));
   }
 });
 
-test("按余量记录的物品:学到的是真实节奏,而不是被最后一次小额消耗拉低", () => {
-  const now = Date.UTC(2026, 10, 30, 12, 0, 0);
-  const rows = [
-    { createdAt: new Date(now - 1 * DAY), percentBefore: 25, percentAfter: 20 }, // 0.2 瓶
-    { createdAt: new Date(now - 6 * DAY), percentBefore: 50, percentAfter: 25 }, // 1 瓶
-    { createdAt: new Date(now - 11 * DAY), percentBefore: 75, percentAfter: 50 }, // 1 瓶
-  ];
-  const learned = learnConsumeRate(consumptionEventsFrom(rows, 4, 0.2), now);
-  assert.ok(learned !== null);
-  // 共 2.2 瓶 / 11 天 ≈ 0.2 瓶/天
-  assert.ok(Math.abs(learned - 2.2 / 11) < 0.0001, `实际=${learned}`);
+test("两种入口算出的速度在同一量纲:余量记录与按件消耗不再跳几十倍", () => {
+  // 10 件装:批量把余量 100%→50% 相当于用掉 5 件
+  const percentRow = { createdAt: new Date("2026-11-29T10:00:00Z"), percentBefore: 100, percentAfter: 50 };
+  const pieceRow = { createdAt: new Date("2026-11-30T10:00:00Z") };
+  const byPercent = consumeRateFrom(consumeUnitsFrom([percentRow], 10));
+  assert.equal(byPercent, 5 / CONSUME_RATE_WINDOW_DAYS);
 
-  // 旧写法:每行都按最后一次的 0.2 瓶 → 0.6 瓶 / 11 天,只有真实速度的三分之一不到
-  const old = learnConsumeRate(rows.map((row) => ({ at: new Date(row.createdAt).getTime(), units: 0.2 })), now);
-  assert.ok(old !== null && old < learned / 3, `旧口径应显著偏低:${old} vs ${learned}`);
+  // 再点一次「用掉 1 件」:库存变成 9,但那条历史余量流水要按**当时**的 10 件算 ——
+  // 合计 6 件 / 30 天(既不该换成别的量纲,也不该因为库存变小而把历史算小)
+  const withManual = consumeRateFrom(consumeUnitsFrom([percentRow, pieceRow], 9));
+  assert.equal(withManual, 6 / CONSUME_RATE_WINDOW_DAYS);
+  assert.ok(withManual > byPercent && withManual < byPercent * 2, "多消耗一件只该让速度略升");
 });
 
-test("窗口天数是 30 天,事件时间按流水时间给", () => {
-  const now = Date.UTC(2026, 10, 30, 12, 0, 0);
+test("余量型流水按「当时的包装量」还原,不受之后按件消耗影响", () => {
+  // 先按件用掉 1 件(10→9),之后余量 100%→50%:那一刻的包装量是 9,用掉 4.5
+  const piece = { createdAt: new Date("2026-11-29T10:00:00Z") };
+  const percent = { createdAt: new Date("2026-11-30T10:00:00Z"), percentBefore: 100, percentAfter: 50 };
+  assert.equal(consumeUnitsFrom([piece, percent], 9), 5.5);
+  // 顺序无关:乱序传入也是同样的结论
+  assert.equal(consumeUnitsFrom([percent, piece], 9), 5.5);
+  // 没有余量流水时就是「条数」本身
+  assert.equal(consumeUnitsFrom([piece, piece], 8), 2);
+});
+
+test("窗口平均:用掉的量 ÷ 30 天,与「每月花费 = rate × 30 × 单价」自洽", () => {
   assert.equal(CONSUME_RATE_WINDOW_DAYS, 30);
-  const events = consumptionEventsFrom([{ createdAt: new Date(now - 2 * DAY), percentBefore: 30, percentAfter: 10 }], 4, 1);
-  assert.deepEqual(events, [{ at: now - 2 * DAY, units: 0.8 }]);
-});
-
-test("数量为 0 的物品不会算出负用量", () => {
-  assert.equal(unitsForConsumeRow({ percentBefore: 50, percentAfter: 25 }, 0, 0.4), 0.4);
+  const units = consumeUnitsFrom([
+    { percentBefore: 100, percentAfter: 75 }, // 25% × 4 = 1
+    { percentBefore: 75, percentAfter: 50 },  // 1
+  ], 4);
+  assert.equal(units, 2);
+  const rate = consumeRateFrom(units);
+  assert.equal(rate * CONSUME_RATE_WINDOW_DAYS, 2, "乘以 30 天得到的正是窗口内用掉的量");
 });
