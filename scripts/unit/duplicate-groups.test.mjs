@@ -82,14 +82,25 @@ test("与旧实现完全等价(随机语料对拍)", () => {
   }
 });
 
-test("上万条不同名字也要在预算内跑完(挡住 O(n²) 回潮)", () => {
-  // 10k 条两两比对约 1 亿次字符串搜索,实测 188~260ms;现在应当在几十毫秒内
-  const items = Array.from({ length: 10000 }, (_, index) => row(`id-${index}`, `备品 ${String(index).padStart(5, "0")}`));
-  const began = performance.now();
-  const groups = duplicateGroups(items);
-  const ms = performance.now() - began;
-  assert.equal(groups.length, 0, "这批名字互不包含,不该分组");
-  assert.ok(ms < 120, `10k 条用了 ${ms.toFixed(1)}ms,超过预算 120ms`);
+test("上万条不同名字也要跑得完(挡住 O(n²) 回潮 —— 按「增长倍率」判,不卡绝对毫秒)", () => {
+  // 为什么不用绝对毫秒:2026-11-29 实测,同一份代码在机器忙的时候 10k 条用了 133.6ms,
+  // 就撞破了 120ms 的预算 —— 而真正的 O(n²) 回潮是 188~260ms,两者离得太近,
+  // 绝对预算在「慢机器 / 机器忙」与「退回二次」之间分不清(误报一次就得查一遍,久了就没人信这个红)。
+  // 改成看**增长倍率**:规模 ×4 时,线性实现约 ×4,二次实现约 ×16 —— 与机器快慢无关。
+  const make = (count) => Array.from({ length: count }, (_, index) => row(`id-${index}`, `备品 ${String(index).padStart(5, "0")}`));
+  const measure = (count) => {
+    const items = make(count);
+    const began = performance.now();
+    const groups = duplicateGroups(items);
+    const ms = performance.now() - began;
+    assert.equal(groups.length, 0, "这批名字互不包含,不该分组");
+    return ms;
+  };
+  measure(2000); // 预热:把 JIT 与首次分配排除在测量之外
+  const small = measure(2000);
+  const large = measure(8000);
+  const ratio = large / Math.max(small, 0.5);
+  assert.ok(ratio < 8, `规模 ×4 时耗时涨到 ×${ratio.toFixed(2)}(2k=${small.toFixed(1)}ms → 8k=${large.toFixed(1)}ms),像是退回了 O(n²)`);
 });
 
 test("上万条**确实有**包含关系时也跑得动,且结果正确", () => {
@@ -102,5 +113,6 @@ test("上万条**确实有**包含关系时也跑得动,且结果正确", () => 
   const group = groups.find((entry) => entry.key === "洗洁精");
   assert.ok(group, "应当合并出「洗洁精」这一组");
   assert.equal(group.items.length, 3);
-  assert.ok(ms < 150, `8003 条用了 ${ms.toFixed(1)}ms,超过预算 150ms`);
+  // 这条只守「别卡死 / 别爆掉」,不是性能预算 —— 留足余量,免得机器忙时误报
+  assert.ok(ms < 900, `8003 条用了 ${ms.toFixed(1)}ms,超过 900ms(像是卡死,不只是慢)`);
 });

@@ -139,6 +139,51 @@ await page.evaluate(() => { localStorage.setItem("home-inventory-theme", "system
 check(`扫到了足够多的页面组合(防止空跑)`, scanned >= routes.length * combos.length - 2, `实际扫描 ${scanned} 次`);
 check("没有任何 axe 违规", violations.size === 0, [...violations.values()].map((v) => `${v.id}×${v.where.length} ${v.where.slice(0, 3).join("/")} :: ${v.sample}`).join(" | ").slice(0, 600));
 
+// ---------- 弹窗里也要扫:打印工作室(此前是「已知未覆盖」) ----------
+// 由来:`docs/verification.md` 写着「打印工作室是嵌套弹窗,自动判定不稳定,所以没有纳入弹窗扫描」。
+// 2026-11-29 用真浏览器试了一次 —— 根本不需要「判定当前是哪个弹窗」:打开它、然后扫整个 document 即可,
+// 而且**一上来就抓到两处真问题**:
+//   · svg-img-alt(serious):二维码是 `role="img"` 却没有可访问名(qrcode.react 输出的 svg 默认没有);
+//   · landmark-unique:打印面板的 <aside> 与应用侧栏都是 complementary 地标,谁都没有名字。
+// 两处都已修;这一扫留下来,免得下次再退回去。
+{
+  let opened = false;
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${BASE}/items`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(2400);
+    await dismissBlockingDialogs(page);
+    await page.locator('main button[aria-label="更多操作"]').first().click();
+    await page.waitForTimeout(700);
+    await page.locator('[role="menuitem"]:has-text("显示二维码")').first().click();
+    await page.waitForTimeout(1200);
+    await page.locator('button:has-text("打印二维码")').first().click();
+    await page.waitForTimeout(2400);
+    opened = (await page.locator('[role="dialog"][aria-label="二维码打印"]').count()) > 0;
+  } catch {
+    opened = false;
+  }
+  check("(前置)打印工作室打开了", opened, "没能打开二维码打印面板");
+  if (opened) {
+    await page.evaluate(axeSource);
+    const report = await page.evaluate(async () => {
+      const result = await window.axe.run(document);
+      return {
+        passes: result.passes.length,
+        list: result.violations.map((violation) => ({ id: violation.id, impact: violation.impact, nodes: violation.nodes.length, sample: (violation.nodes[0]?.html || "").replace(/\s+/g, " ").slice(0, 110) })),
+      };
+    });
+    check("(前置)打印工作室里 axe 真的扫到了内容", report.passes > 0, `passes=${report.passes}`);
+    check(
+      "打印工作室(二维码打印面板)没有 axe 违规",
+      report.list.length === 0,
+      report.list.map((row) => `${row.id}(${row.impact})×${row.nodes} :: ${row.sample}`).join(" | ").slice(0, 500),
+    );
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(600);
+  }
+}
+
 await context.close();
 await browser.close();
 
