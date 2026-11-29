@@ -70,8 +70,10 @@ export function expiryStatusFor(dateLike: Date | string | null | undefined, now:
   if (!dateLike) return null;
   const days = daysUntilLocalDay(dateLike, now);
   if (Number.isNaN(days)) return null;
-  const expired = days <= 0;
-  const expiring = !expired && days <= windowDays;
+  // 与 isExpiredDays / isExpiringSoonDays 保持同一边界:今天到期属于临期,
+  // 只有跨过本地自然日后才算过期。否则卡片/详情会把今天标红,与提醒文案冲突。
+  const expired = isExpiredDays(days);
+  const expiring = isExpiringSoonDays(days, windowDays);
   const tone: "danger" | "warning" | null = expired ? "danger" : expiring ? "warning" : null;
   return { days, expired, expiring, tone };
 }

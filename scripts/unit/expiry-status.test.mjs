@@ -72,7 +72,7 @@ test("expiryStatusFor:三档语义(过期 / 临期 / 都不标)", () => {
 
   assert.deepEqual(expiryStatusFor(on(20), now, 7), { days: -4, expired: true, expiring: false, tone: "danger" });
 
-  assert.deepEqual(expiryStatusFor(on(24), now, 7), { days: 0, expired: true, expiring: false, tone: "danger" }, "今天到期按危险色,和卡片一致");
+  assert.deepEqual(expiryStatusFor(on(24), now, 7), { days: 0, expired: false, expiring: true, tone: "warning" }, "今天到期属于临期,只有过了今天才算危险");
 
   assert.deepEqual(expiryStatusFor(on(27), now, 7), { days: 3, expired: false, expiring: true, tone: "warning" });
 
