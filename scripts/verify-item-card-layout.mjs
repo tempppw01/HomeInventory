@@ -137,6 +137,83 @@ if (!narrow.found) {
 const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
 check("窄屏下没有横向溢出", !overflow, "页面出现了横向滚动");
 
+// ---------- 超过一页时(家里东西多的那半年) ----------
+// 由来:列表是**分批渲染**的(PAGE_SIZE=60),而此前没有任何套件跑过「超过一页」的情形 ——
+// 探针库十几件、家庭库九件,永远落在第一页里。而「件数徽标必须等于真实总数」正是这一路上
+// 修过好几次的坑(任务页曾被接口上限吞掉总数)。这里造 70 件,量四件事:
+//   · 徽标写的是**真实总数**(不是已渲染的那 60 件);
+//   · 首屏确实只挂 60 张卡(不是把 70 张全挂上,那是分批的意义);
+//   · 有「还有 N 件,加载更多」这条**如实说明**,而且 N 与差值对得上;
+//   · 点它之后能真的加载出更多(数字随之变小/消失)。
+{
+  const prefix = `CARD-PAGE-${Date.now().toString(36).slice(-5)}`;
+  // 用页面自己的会话发请求(这个套件没有 Node 侧的 cookie)
+  const created = await page.evaluate(async (name) => {
+    const ids = [];
+    for (let index = 0; index < 70; index += 1) {
+      const response = await fetch("/api/items", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: `${name}-${String(index + 1).padStart(3, "0")}`, category: "日用", type: "DURABLE", unit: "件", quantity: 1, minQuantity: 0, remainingPercent: 100 }),
+      });
+      const body = await response.json().catch(() => null);
+      if (body?.id) ids.push(body.id);
+    }
+    return ids;
+  }, prefix);
+  check("(前置)造出 70 件探针物品(超过一页)", created.length === 70, `实际 ${created.length} 件`);
+
+  if (created.length === 70) {
+    const readList = async () => page.evaluate((name) => {
+      const text = (document.querySelector("main")?.innerText || "").replace(/\s+/g, " ");
+      const cards = [...document.querySelectorAll("main .grid > div")].filter((node) => !/加载更多/.test(node.textContent || ""));
+      const moreText = (text.match(/还有 (\d+) 件,加载更多/) || [])[1] ?? null;
+      return {
+        badge: Number((text.match(/共 (\d+) 件/) || [])[1] ?? (text.match(/(\d+) 件/) || [])[1] ?? -1),
+        cards: cards.length,
+        moreRemaining: moreText === null ? null : Number(moreText),
+        probeCards: cards.filter((node) => (node.innerText || "").includes(name)).length,
+        hasMoreButton: Boolean([...document.querySelectorAll("main button")].find((b) => /加载更多/.test(b.textContent || ""))),
+      };
+    }, prefix);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${BASE}/items`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(3000);
+    await dismissBlockingDialogs(page);
+    const first = await readList();
+    check("首屏只挂一页(60 张),不是把所有卡片一次全挂上", first.cards <= 60, `实际挂载 ${first.cards} 张`);
+    check("徽标写的是真实总数(不是已渲染的 60 件)", first.badge >= 70, `徽标=${first.badge}`);
+    check("有「还有 N 件,加载更多」这条如实说明", first.hasMoreButton && first.moreRemaining !== null, `剩余=${first.moreRemaining} 按钮=${first.hasMoreButton}`);
+    check("「还有 N 件」的 N 与「总数 − 已挂载」对得上(±5 张容差)", first.moreRemaining !== null && Math.abs((first.badge - first.cards) - first.moreRemaining) <= 5, `徽标=${first.badge} 已挂=${first.cards} 剩余=${first.moreRemaining}`);
+
+    // 点「加载更多」:应能真的多挂出卡来,且徽标不变(总数不会因为多渲染而变大)
+    const moreButton = page.locator("main button:has-text('加载更多')").first();
+    if ((await moreButton.count()) > 0) {
+      await moreButton.click();
+      await page.waitForTimeout(2200);
+      const second = await readList();
+      check("点「加载更多」后确实挂出更多卡片", second.cards > first.cards, `${first.cards} → ${second.cards}`);
+      check("加载更多之后,徽标仍是同一个真实总数", second.badge === first.badge, `${first.badge} → ${second.badge}`);
+      check("加载更多之后,剩下的件数如实变小", second.moreRemaining === null || second.moreRemaining < (first.moreRemaining ?? 0), `${first.moreRemaining} → ${second.moreRemaining}`);
+    } else {
+      check("(前置)找得到「加载更多」按钮", false, "没找到");
+    }
+
+    // 收尾:删干净(永久删除,别留在库里)
+    await page.evaluate(async (ids) => {
+      for (const id of ids) {
+        await fetch(`/api/items/${id}`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ permanent: true }) });
+      }
+    }, created);
+    const leftover = await page.evaluate(async (name) => {
+      const rows = await fetch("/api/items?includeDeleted=1", { cache: "no-store" }).then((r) => r.json()).catch(() => []);
+      return (Array.isArray(rows) ? rows : []).filter((row) => String(row.name).startsWith(name)).length;
+    }, prefix);
+    check("探针物品已清理干净(不留 70 件在库里)", leftover === 0, `剩余 ${leftover} 件`);
+  }
+}
+
 const failed = results.filter((entry) => !entry.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);
 if (failed.length) for (const entry of failed) console.log(`[${entry.name}] ${entry.detail}`);
