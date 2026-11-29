@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { relativeTimeText } from "../../src/lib/relative-time.ts";
+import { relativeDayText } from "../../src/lib/relative-day.ts";
 
 const NOW = new Date("2026-11-19T12:00:00");
 const ago = (ms) => new Date(NOW.getTime() - ms);
@@ -42,6 +43,19 @@ test("跨零点后仍按经过时间换算:3 天零 1 小时前就是「3 天前
 
 test("超过一周给日期", () => {
   assert.equal(relativeTimeText(new Date("2026-10-02T12:00:00"), NOW), "10/2");
+});
+
+test("按自然日的天数文案:今天 / 还有 N 天 / 过去那侧的说法由调用方定", () => {
+  // 由来:日期选择器里过去那侧一律写「已过期 N 天」,而同一个选择器也给
+  // 「任务的下次日期」用 —— 任务拖到昨天会显示「已过期 1 天」,像在说保质期。
+  assert.equal(relativeDayText(0), "今天");
+  assert.equal(relativeDayText(1), "还有 1 天");
+  assert.equal(relativeDayText(30), "还有 30 天");
+  assert.equal(relativeDayText(-1), "已过期 1 天");
+  assert.equal(relativeDayText(-3, "expired"), "已过期 3 天");
+  assert.equal(relativeDayText(-1, "ago"), "1 天前");
+  assert.equal(relativeDayText(-20, "ago"), "20 天前");
+  assert.equal(relativeDayText(Number.NaN), "", "脏数据不产出一句假话");
 });
 
 test("空值与坏数据返回 null", () => {

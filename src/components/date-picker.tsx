@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useEscapeClose } from "@/lib/use-escape-close";
+import { relativeDayText, type PastDayHint } from "@/lib/relative-day";
 
 export type DatePickerPreset = { label: string; days: number };
 
@@ -109,10 +110,17 @@ const formatTrigger = (date: Date, today: Date) => {
   return `${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日`;
 };
 
-/** 还有 N 天 / 今天 / 已过期 N 天, plus the tone the spec asks for. */
-const relativeOf = (date: Date, today: Date) => {
+/**
+ * 还有 N 天 / 今天 / 过去那侧怎么说。
+ *
+ * 过去那侧此前一律写「已过期 N 天」——那是保质期的说法。同一个选择器还给
+ * 「任务的下次日期」用:任务拖到昨天,页面会写成「已过期 1 天」,像在说保质期。
+ * 所以过去那侧的说法由调用方给:到期类用 "expired",其余用 "ago"(「3 天前」)。
+ * 文案本身在 lib/relative-day 里(纯函数,有单测)。
+ */
+const relativeOf = (date: Date, today: Date, pastHint: PastDayHint = "expired") => {
   const diff = ordinalOf(date) - ordinalOf(today);
-  const text = diff === 0 ? "今天" : diff > 0 ? `还有 ${diff} 天` : `已过期 ${-diff} 天`;
+  const text = relativeDayText(diff, pastHint);
   const tone = diff < 0 ? "var(--danger)" : diff <= 7 ? "var(--warning)" : "var(--muted)";
   return { text, tone, diff };
 };
@@ -132,6 +140,7 @@ export function DatePicker({
   min,
   max,
   hint = "relative",
+  pastHint = "expired",
   clearable = false,
   disabled = false,
   className,
@@ -145,6 +154,8 @@ export function DatePicker({
   min?: string;
   max?: string;
   hint?: "relative" | "none";
+  /** 过去那侧的说法:到期类 "expired"(已过期 N 天),其余 "ago"(N 天前) */
+  pastHint?: PastDayHint;
   clearable?: boolean;
   disabled?: boolean;
   className?: string;
@@ -411,7 +422,7 @@ export function DatePicker({
 
   // -------------------------------------------------------------------- views
   const displayText = selected ? formatTrigger(selected, today) : placeholder;
-  const relative = selected ? relativeOf(selected, today) : null;
+  const relative = selected ? relativeOf(selected, today, pastHint) : null;
   const showHint = hint === "relative" && relative !== null && relative.text !== displayText;
 
   const cellStyle = (cell: (typeof cells)[number]): CSSProperties => {
