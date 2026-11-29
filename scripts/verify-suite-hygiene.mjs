@@ -34,6 +34,22 @@ const SUITES = (suitesArg ? suitesArg.slice("--suites=".length) : DEFAULT_SUITES
   .split(",").map((name) => name.trim()).filter(Boolean);
 
 const results = [];
+/**
+ * 子套件失败时挑出最有信息量的一行。
+ *
+ * 为什么要这么挑:套件崩溃时 stderr 的最后两行往往只是「Node.js v26.7.0」这种横幅,
+ * 真正的原因(「登录失败:status=401」「AssertionError: ...」)在前面 ——
+ * 实测就因为这行横幅,把「这台实例缺第二个账号」看成了「套件本身坏了」。
+ */
+function summarizeChildFailure(raw) {
+  const lines = String(raw).split("\n").map((line) => line.trim()).filter(Boolean);
+  // 崩溃时 stderr 里既有**源码那一行**(cc. throw new Error(...))也有真正的消息行(Error: 登录失败…):
+  // 先找消息行,别把源码行当成结论 —— 实测就报成了「throw new Error(...)」,仍然看不出原因。
+  const message = lines.find((line) => /^(Error|AssertionError|TypeError|RangeError|ZodError|TimeoutError)(:|\s)/.test(line));
+  const hint = lines.find((line) => /错误|失败/.test(line) && !/^at\s|^throw\s|^\^/.test(line) && !/Node\.js v\d/i.test(line));
+  return (message ?? hint ?? lines.at(-1) ?? "(子套件没有任何输出)").slice(0, 200);
+}
+
 const check = (name, ok, detail = "") => {
   results.push({ name, ok, detail });
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  → " + detail}`);
@@ -176,7 +192,7 @@ for (const suite of SUITES) {
     tail = output.trim().split("\n").slice(-1)[0] ?? "";
   } catch (error) {
     ran = false;
-    tail = `${error.stdout ?? ""}${error.stderr ?? ""}`.trim().split("\n").slice(-2).join(" ");
+    tail = summarizeChildFailure(`${error.stdout ?? ""}\n${error.stderr ?? ""}`);
   }
   const after = await snapshot();
   // 先确认套件自己过了:套件挂了就不必再谈卫生
