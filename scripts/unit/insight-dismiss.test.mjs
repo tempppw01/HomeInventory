@@ -16,6 +16,15 @@ test("键由「类型 + 物品」组成,与文案无关", () => {
   assert.equal(insightKey(insight({ itemId: null })), "restock:text:该补货了\u0000");
 });
 
+test("未绑定建议可以分别忽略,忽略其中一条不隐藏另一条", () => {
+  const list = [
+    { title: "先喝酸奶", detail: "明天到期" },
+    { title: "补充垃圾袋", detail: "库存偏低" },
+  ];
+  const hidden = insightKey(list[0]);
+  assert.deepEqual(filterDismissed(list, [hidden]), [list[1]]);
+});
+
 test("过滤掉被忽略的建议,保持顺序", () => {
   const list = [insight({ itemId: "a" }), insight({ itemId: "b" }), insight({ itemId: "c" })];
   const kept = filterDismissed(list, ["restock:b"]);

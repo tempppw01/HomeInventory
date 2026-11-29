@@ -35,7 +35,9 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
   const canRestock = (insight: { kind?: string }) => insight.kind === "restock" && !readOnly;
   // 被忽略的建议只存在本机:它们本来就是「这台设备上不想再看到」。
   const [dismissedKeys, setDismissedKeys] = useState<string[]>(() => (typeof window === "undefined" ? [] : parseDismissed(localStorage.getItem("home-inventory-dismissed-insights"))));
+  const [dismissStatus, setDismissStatus] = useState("");
   const dismissInsight = (insight: { kind?: string; title: string; detail?: string; itemId?: string | null }) => {
+    setDismissStatus(`已忽略建议：${insight.title}`);
     setDismissedKeys((current) => {
       const next = addDismissed(current, insightKey(insight));
       try { localStorage.setItem("home-inventory-dismissed-insights", JSON.stringify(next)); } catch { /* 隐私模式忽略 */ }
@@ -44,6 +46,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
   };
   // 一次收掉全部可见建议。只有一条时不显示这个按钮 —— 那条自带的 × 就够了。
   const dismissAllVisible = (insights: Array<{ kind?: string; title: string; detail?: string; itemId?: string | null }>) => {
+    setDismissStatus(`已忽略 ${insights.length} 条建议`);
     setDismissedKeys((current) => {
       let next = current;
       for (const insight of insights) next = addDismissed(next, insightKey(insight));
@@ -53,6 +56,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
   };
 
   const restoreInsights = () => {
+    setDismissStatus("已恢复所有忽略的建议");
     setDismissedKeys([]);
     try { localStorage.removeItem("home-inventory-dismissed-insights"); } catch { /* 忽略 */ }
   };
@@ -134,7 +138,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
 
       {payload && (
         <div role="region" aria-label="本周 AI 建议" aria-live={loading ? "polite" : undefined} aria-atomic="false" aria-busy={loading}>
-          {loading && <span className="sr-only" role="status" aria-live="polite">正在更新本周建议</span>}
+          <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{dismissStatus || (loading ? "正在更新本周建议" : "")}</span>
           {/* 窄屏竖排:「全部标为已读」与摘要并排时,390px 下摘要只剩 206px,一句话被折成两行;
               桌面仍保持左右两端对齐。 */}
           <div className="mt-3 flex flex-col items-start gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
