@@ -11,3 +11,22 @@
 
 /** 液体(按余量记的)低于这个百分比就算该补货 */
 export const LIQUID_LOW_PERCENT = 20;
+
+/**
+ * 消耗速度的统计窗口(天)—— 与 src/lib/consume-rate.ts 的 refreshConsumeRate 同一个数。
+ *
+ * consumeRate 的单位是「**过去 30 天里平均每天用掉多少单位**」(按件消耗一次算 1 个单位,
+ * 余量型按落差 × 当时的包装量折算)。数值放在这个零依赖的模块里,
+ * 是为了让 item-forecast / item-metrics / spend-forecast 都能引用同一份,不再各写一个 30。
+ */
+export const CONSUME_RATE_WINDOW_DAYS = 30;
+
+/**
+ * 低于这个速度就不下结论(「还能用几天」「每月花费」都不算)。
+ *
+ * 这条线此前三处各写一个 `0.1`,而它的含义随单位变过:统一成窗口平均之后,
+ * `0.1` 意味着「一个月至少用掉 3 个单位」—— 于是不少**用得不快但有规律**的东西
+ * (例如一瓶洗洁精用半个月)被判成「没有节奏」,补货提醒与月支出里凭空消失。
+ * 现在按单位定义:**一个窗口内至少用掉 1 个单位**就算有节奏。
+ */
+export const MIN_CONSUME_RATE = 1 / CONSUME_RATE_WINDOW_DAYS;

@@ -147,7 +147,10 @@ test("消耗品按消耗速度估算可用天数", () => {
   assert.equal(estimatedUseDays({ ...consumable, unit: "件", name: "纸巾", category: "日用", quantity: 10, consumeRate: 1 }), 10);
   assert.equal(estimatedUseDays({ ...consumable, unit: "件", name: "纸巾", category: "日用", quantity: 1, consumeRate: 3 }), 1);
   assert.equal(estimatedUseDays({ ...consumable, unit: "件", name: "纸巾", category: "日用", quantity: 0, consumeRate: 1 }), null);
-  assert.equal(estimatedUseDays({ ...consumable, unit: "件", name: "纸巾", category: "日用", quantity: 10, consumeRate: 0.05 }), null);
+  // 「算不算有节奏」那条线:一个 30 天窗口内至少要用掉 1 个单位。
+  // 0.05 单位/天 ≈ 1.5 个/月 —— 有节奏,给结论;真正的噪声(0.01 ≈ 0.3 个/月)才不给。
+  assert.equal(estimatedUseDays({ ...consumable, unit: "件", name: "纸巾", category: "日用", quantity: 20, consumeRate: 0.05 }), 400);
+  assert.equal(estimatedUseDays({ ...consumable, unit: "件", name: "纸巾", category: "日用", quantity: 10, consumeRate: 0.01 }), null);
 });
 
 // ---------------------------------------------------------------- 药品分类

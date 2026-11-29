@@ -1,5 +1,5 @@
 import { isRestockPaused } from "@/lib/low-stock";
-import { LIQUID_LOW_PERCENT } from "@/lib/restock-limits";
+import { LIQUID_LOW_PERCENT, MIN_CONSUME_RATE } from "@/lib/restock-limits";
 type ItemMetricsInput = {
   type: "DURABLE" | "CONSUMABLE";
   name: string;
@@ -68,7 +68,7 @@ export function scanConsumeBlocker(
 
 /** 消耗品按近期消耗速度还能用几天;液体按整瓶记录,不参与估算。 */
 export function estimatedUseDays(item: Pick<ItemMetricsInput, "type" | "name" | "category" | "unit"> & { quantity: number; consumeRate: number | null }) {
-  if (item.type !== "CONSUMABLE" || isLiquidConsumable(item) || !item.consumeRate || item.consumeRate < 0.1 || item.quantity <= 0) return null;
+  if (item.type !== "CONSUMABLE" || isLiquidConsumable(item) || !item.consumeRate || item.consumeRate < MIN_CONSUME_RATE || item.quantity <= 0) return null;
   return Math.max(1, Math.ceil(item.quantity / item.consumeRate));
 }
 

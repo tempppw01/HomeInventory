@@ -1,4 +1,5 @@
 import { inDaysPhrase } from "@/lib/expiry-status";
+import { MIN_CONSUME_RATE } from "@/lib/restock-limits";
 // 支出预测 —— 把「消耗速度 × 单价」变成家里人能用的两个数字:
 //   1. 按现在的用量,一个月大概花多少钱;
 //   2. 最近该买的是哪几件、大概什么时候买。
@@ -37,7 +38,7 @@ export function monthlySpendFor(item: SpendInput): number | null {
   const price = item.price ?? 0;
   if (price <= 0) return null;
   const rate = item.consumeRate ?? 0;
-  if (rate < 0.1) return null;
+  if (rate < MIN_CONSUME_RATE) return null;
   return rate * 30 * price;
 }
 
@@ -53,7 +54,7 @@ export function spendForecast(items: readonly SpendInput[], resolveDaysLeft: (it
     if (monthly !== null) {
       monthlyTotal += monthly;
       countedItems += 1;
-    } else if (item.type === "CONSUMABLE" && (item.consumeRate ?? 0) >= 0.1 && price <= 0) {
+    } else if (item.type === "CONSUMABLE" && (item.consumeRate ?? 0) >= MIN_CONSUME_RATE && price <= 0) {
       // 有消耗节奏但没填单价:算不出钱,但值得提醒用户补一下
       missingPrice += 1;
     }
