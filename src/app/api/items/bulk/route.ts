@@ -32,7 +32,7 @@ export async function PATCH(request: NextRequest) {
       // 余量 80→20 一条流水都不记、改分类后标签停在旧值)。
       for (const item of updated) {
         const plan = planItemUpdate(item, data as ItemFieldPatch);
-        const learnedRate = await recordConsumeFromUpdate(tx, { itemId: item.id, itemName: item.name, userId: user.id, plan });
+        const learnedRate = await recordConsumeFromUpdate(tx, { itemId: item.id, itemName: item.name, userId: user.id, plan, quantity: item.quantity });
         await tx.item.update({ where: { id: item.id }, data: learnedRate === null ? plan.data : { ...plan.data, consumeRate: learnedRate } });
       }
       if (updated.length) await tx.activityLog.createMany({ data: updated.map((item) => ({ action: "UPDATE", itemId: item.id, itemName: item.name, userId: user.id, detail: "批量更新物品" })) });

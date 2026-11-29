@@ -46,7 +46,7 @@ export async function PATCH(request: NextRequest, { params }: Context) {
       // 与「批量编辑」共用同一份定义(此前两条路径各写各的,同一件事结果不一样)。
       const plan = planItemUpdate(existing, parsed);
       const data = { ...plan.data };
-      const learnedRate = await recordConsumeFromUpdate(tx, { itemId: id, itemName: existing.name, userId: user.id, plan });
+      const learnedRate = await recordConsumeFromUpdate(tx, { itemId: id, itemName: existing.name, userId: user.id, plan, quantity: existing.quantity });
       if (learnedRate !== null) data.consumeRate = learnedRate;
       const updated = await tx.item.update({ where: { id }, data, include: { location: true } });
       await tx.activityLog.create({ data: { action: "UPDATE", itemId: updated.id, itemName: updated.name, userId: user.id, detail: "更新物品信息" } });

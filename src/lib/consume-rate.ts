@@ -31,6 +31,49 @@ export function consumeRateFrom(uses: number) {
   return uses / CONSUME_RATE_WINDOW_DAYS;
 }
 
+export type ConsumeHistoryRow = {
+  createdAt: Date | string;
+  /** 这条流水的余量变化(按余量记录使用时由 item-update 写入) */
+  percentBefore?: number | null;
+  percentAfter?: number | null;
+};
+
+/**
+ * 一条消耗流水相当于用掉了多少「单位」。
+ *
+ * 优先用它**自己的**余量变化:流水里本来就存着 percentBefore / percentAfter,
+ * 而在此之前,重算日均消耗时把**当前这次**的等效用量套到了窗口内每一条历史上 ——
+ * 于是一次小额消耗(比如 25%→20%)会把前几次的大额消耗(50%→25%)也说成那么小,
+ * 「还能用几天」「每月花费」随之被高估。
+ * 缺百分比的老记录(更早版本写的、或按件消耗的流水)才退回 fallbackUnits。
+ */
+export function unitsForConsumeRow(
+  row: { percentBefore?: number | null; percentAfter?: number | null },
+  unitSize: number,
+  fallbackUnits: number,
+): number {
+  const before = row.percentBefore;
+  const after = row.percentAfter;
+  const usable = typeof before === "number" && typeof after === "number"
+    && Number.isFinite(before) && Number.isFinite(after)
+    && before <= 100 && after >= 0 && before > after;
+  if (!usable) return fallbackUnits;
+  const drop = ((before - after) / 100) * Math.max(unitSize, 0);
+  return drop > 0 ? drop : fallbackUnits;
+}
+
+/** 把消耗流水换算成 learnConsumeRate 需要的 { at, units }(逐条按自己的余量变化)。 */
+export function consumptionEventsFrom(
+  rows: readonly ConsumeHistoryRow[],
+  unitSize: number,
+  fallbackUnits: number,
+): Array<{ at: number; units: number }> {
+  return rows.map((row) => ({
+    at: new Date(row.createdAt).getTime(),
+    units: unitsForConsumeRow(row, unitSize, fallbackUnits),
+  }));
+}
+
 /**
  * 按当前流水重算并写回 consumeRate。
  * 调用点必须在**状态改完之后**调用它(新建的流水已存在 / 撤销的 undoneAt 已写入)。

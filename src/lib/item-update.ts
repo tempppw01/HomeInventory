@@ -17,6 +17,7 @@ import type { Prisma } from "@prisma/client";
 import { normalizeItemQuantity } from "@/lib/item-metrics";
 import { itemInsightFields } from "@/lib/item-insight";
 import { learnConsumeRate } from "@/lib/item-forecast";
+import { consumptionEventsFrom } from "@/lib/consume-rate";
 
 export type ItemFieldPatch = {
   name?: string;
@@ -89,9 +90,9 @@ type ConsumeTx = Prisma.TransactionClient;
  */
 export async function recordConsumeFromUpdate(
   tx: ConsumeTx,
-  params: { itemId: string; itemName: string; userId: string | null; plan: ItemUpdatePlan },
+  params: { itemId: string; itemName: string; userId: string | null; plan: ItemUpdatePlan; quantity: number },
 ): Promise<number | null> {
-  const { plan, itemId, itemName, userId } = params;
+  const { plan, itemId, itemName, userId, quantity } = params;
   if (!plan.consume) return null;
   await tx.activityLog.create({
     data: {
@@ -106,8 +107,10 @@ export async function recordConsumeFromUpdate(
   });
   const recent = await tx.activityLog.findMany({
     where: { itemId, action: "CONSUME", undoneAt: null, createdAt: { gte: new Date(Date.now() - 30 * 86400000) } },
-    select: { createdAt: true },
+    select: { createdAt: true, percentBefore: true, percentAfter: true },
   });
-  const learned = learnConsumeRate(recent.map((row) => ({ at: row.createdAt.getTime(), units: plan.consume!.equivalent })));
+  // 每条流水按**自己的**余量变化折算用量,而不是把本次的幅度套给整段历史
+  // (本次可能是一次小额消耗,那样会把历史也一起说小)。缺百分比的旧记录才退回本次值。
+  const learned = learnConsumeRate(consumptionEventsFrom(recent, Math.max(quantity, 0), plan.consume.equivalent));
   return learned ? Number(learned.toFixed(3)) : null;
 }
