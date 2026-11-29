@@ -119,6 +119,23 @@ test("AI 建议只有唯一匹配到物品名时才绑定,避免相似物品误�
   assert.match(route, /matchInsightItem\(insight\.title, insight\.detail, items\)/);
 });
 
+test("网关回的不是 OpenAI 形状(只有 title/detail)时,也要给出人能读的一句,而不是整段 JSON", () => {
+  // 实测原文(2026-11-30,本机渠道前挂的 Cloudflare 网关 502):
+  const gateway502 = JSON.stringify({
+    type: "https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-502/",
+    title: "Error 502: Bad gateway",
+    status: 502,
+    detail: "The origin web server returned an invalid or incomplete response to Cloudflare.",
+  });
+  const detail = providerErrorDetail(gateway502);
+  assert.match(detail, /invalid or incomplete response/, "要取可读的 detail 字段");
+  assert.doesNotMatch(detail, /developers\.cloudflare\.com/, "不要把文档链接糊进界面");
+  assert.doesNotMatch(detail, /^\s*\{/, "不该把整段 JSON 原样给用户");
+
+  // 只有 title 时也要能用
+  assert.equal(providerErrorDetail(JSON.stringify({ title: "Error 502: Bad gateway", type: "https://example.com/x" })), "Error 502: Bad gateway");
+});
+
 test("四个会调用上游的 AI 路由都必须有限流(实测 insights 曾漏掉)", () => {
   for (const route of [
     "src/app/api/ai/batch-identify/route.ts",

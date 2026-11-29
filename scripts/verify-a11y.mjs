@@ -322,25 +322,48 @@ if (!aiAvailable) {
       if (!clicked) await page.waitForTimeout(800);
     }
     check("能点到模型选择器入口(没有被自动弹出的弹层挡住)", clicked, "按钮被弹层盖住,点不动");
-    await page.waitForTimeout(3500);
-    const opened = clicked ? await page.evaluate(() => {
+    // 等「有结论」而不是等一个固定时间:拉模型列表走的是**上游**接口,
+    // 实测本机渠道在网关 502 时要 18 秒才失败(接口自身超时 20 秒),
+    // 而这里原先只等 3.5 秒 —— 于是读到的是「还在转圈」,却被报成
+    // 「模型选择器真的拉到了选项」这条 FAIL(选项当然是 0),红得毫无意义。
+    // 现在:轮询到「有选项」或「出现失败文案(含重新拉取)」为止,再按真实状态判定。
+    const readListbox = () => page.evaluate(() => {
       const listbox = document.querySelector('[role="listbox"]');
-      const options = listbox ? [...listbox.querySelectorAll('[role="option"]')] : [];
-      const inside = listbox ? listbox.contains(document.activeElement) : false;
+      if (!listbox) return { present: false, options: 0, roles: [], focusInside: false, activeText: null, text: "", hasRetry: false, controls: null };
+      const options = [...listbox.querySelectorAll('[role="option"]')];
+      const inside = listbox.contains(document.activeElement);
       return {
+        present: true,
         options: options.length,
-        roles: options.map((node) => node.getAttribute("role")),
-        tabIndexes: [...new Set(options.map((node) => node.tabIndex))],
+        roles: [...new Set(options.map((node) => node.getAttribute("role")))],
         focusInside: inside,
         activeText: inside ? (document.activeElement?.textContent || "").trim().slice(0, 24) : null,
-        error: document.querySelector('[role="listbox"] .text-red-500')?.textContent?.slice(0, 40) ?? null,
+        text: (listbox.innerText || "").replace(/\s+/g, " ").trim().slice(0, 160),
+        // 失败态里那颗「重新拉取」按钮:用元素判断,不靠截断后的文案里能不能搜到那三个字。
+        hasRetry: Boolean(listbox.querySelector("button")),
         controls: document.querySelector('button[aria-label="拉取并选择模型"]')?.getAttribute("aria-controls") ?? null,
       };
-    }) : { options: -1, roles: [], tabIndexes: [], focusInside: false, activeText: null, error: "入口点不动", controls: null };
-    check("模型选择器真的拉到了选项(否则这一节等于没测)", opened.options >= 2, `options=${opened.options} error=${opened.error}`);
-    check("选项是 role=option(列表的语义)", opened.options > 0 && opened.roles.every((role) => role === "option"), JSON.stringify(opened.roles));
-    check("触发按钮用 aria-controls 指向这张列表", opened.controls === "ai-model-listbox", `aria-controls=${opened.controls}`);
-    check("打开后焦点进入列表(方向键才有意义)", opened.focusInside, `active=${opened.activeText ?? "(不在列表内)"}`);
+    });
+    let opened = clicked
+      ? await readListbox()
+      : { present: false, options: -1, roles: [], focusInside: false, activeText: null, text: "入口点不动", hasRetry: false, controls: null };
+    // 接口超时是 20 秒,给到 30 秒;每 500ms 读一次页面状态。
+    for (let attempt = 0; clicked && opened.options === 0 && !/重新拉取|没有返回可用模型|无法连接|拉取失败/.test(opened.text) && attempt < 60; attempt += 1) {
+      await page.waitForTimeout(500);
+      opened = await readListbox();
+    }
+
+    if (opened.options >= 2) {
+      check("模型选择器真的拉到了选项(否则这一节等于没测)", true, `options=${opened.options}`);
+      check("选项是 role=option(列表的语义)", opened.roles.every((role) => role === "option"), JSON.stringify(opened.roles));
+      check("触发按钮用 aria-controls 指向这张列表", opened.controls === "ai-model-listbox", `aria-controls=${opened.controls}`);
+      check("打开后焦点进入列表(方向键才有意义)", opened.focusInside, `active=${opened.activeText ?? "(不在列表内)"}`);
+    } else {
+      // 拉不到时,产品契约是「说清楚为什么」,而不是给一个空白列表。
+      check("拉不到模型时说清了原因(不是空白列表)", Boolean(opened.present) && opened.hasRetry, `text=${opened.text || "(空)"} retry=${opened.hasRetry}`);
+      check("失败态里没有半截选项(不会既报错又列出条目)", opened.options === 0, `options=${opened.options}`);
+      console.log("      跳过模型选择器键盘检查:本次上游没给出模型列表(见上面那句失败文案)");
+    }
 
     if (opened.options >= 2 && opened.focusInside) {
       const focusText = () => page.evaluate(() => (document.activeElement?.textContent || "").trim().slice(0, 24));

@@ -18,7 +18,13 @@ export function providerErrorDetail(raw: string) {
   try {
     const parsed = asRecord(JSON.parse(raw));
     const error = asRecord(parsed?.error);
-    const detail = error?.message ?? parsed?.message ?? parsed?.error;
+    // 实测(2026-11-30):上游渠道前面挂的 Cloudflare 网关在 502 时回的是
+    // {"type":"https://developers.cloudflare.com/...","title":"Error 502: Bad gateway","status":502,"detail":"The origin web server returned..."}
+    // —— 没有 error/message 字段,于是这里退回原始字符串,设置页那个小浮层里
+    // 整段 JSON(含一条 Cloudflare 文档链接)糊在用户脸上。
+    // 这类响应体的可读字段其实是 detail / title,一并认下来;纯 URL 的字段跳过。
+    const candidates = [error?.message, parsed?.message, parsed?.error, parsed?.detail, error?.detail, parsed?.title];
+    const detail = candidates.find((value) => typeof value === "string" && value.trim() && !/^https?:\/\//i.test(value.trim()));
     if (typeof detail === "string") return detail.slice(0, 400);
   } catch {
     // Fall back to the raw provider response below.
