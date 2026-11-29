@@ -109,6 +109,10 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
 
   if (!aiAvailable) return null;
 
+  // 这一屏里还剩几条可见建议:「全部标为已读」按钮、列表、空态文案三处共用同一份,
+  // 免得各自调一遍 filterDismissed,还可能算出不一致的结果。
+  const visible = payload ? filterDismissed(payload.insights, dismissedKeys) : [];
+
   return (
     <section
       // 概览页把这张卡与「最近更新」放进同一行网格,默认会被拉到与其等高,
@@ -149,10 +153,10 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
               桌面仍保持左右两端对齐。 */}
           <div className="mt-3 flex flex-col items-start gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
             <p className="mb-0 text-sm font-bold">{payload.headline}</p>
-            {filterDismissed(payload.insights, dismissedKeys).length > 1 && (
+            {visible.length > 1 && (
               <button
                 type="button"
-                onClick={() => dismissAllVisible(filterDismissed(payload.insights, dismissedKeys))}
+                onClick={() => dismissAllVisible(visible)}
                 className="tap-target inline-flex min-h-9 shrink-0 items-center rounded-full px-2 text-xs font-bold muted transition-colors hover:bg-[var(--surface-soft)]"
                 aria-label="把这周的建议全部标为已读"
               >
@@ -161,7 +165,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
             )}
           </div>
           <ul className="mt-3 space-y-2.5">
-            {filterDismissed(payload.insights, dismissedKeys).map((insight, index) => (
+            {visible.map((insight, index) => (
               <li key={`${insight.title}-${index}`} className="relative flex gap-2.5 pr-7">
                 <span className="mt-1 size-1.5 shrink-0 rounded-full" style={{ background: "var(--primary)" }} />
                 <span className="min-w-0 flex-1">
@@ -190,8 +194,8 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
               </li>
             ))}
           </ul>
-          {filterDismissed(payload.insights, dismissedKeys).length === 0 && (
-            <p className="mb-0 mt-3 text-xs muted">这条建议你都不需要了,已经收起来。</p>
+          {visible.length === 0 && (
+            <p className="mb-0 mt-3 text-xs muted">这周的建议都收起来了。</p>
           )}
           {dismissedKeys.length > 0 && (
             <button
@@ -199,7 +203,9 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
               onClick={restoreInsights}
               className="tap-target mt-2 inline-flex min-h-9 items-center rounded-full px-2.5 text-xs font-bold muted"
             >
-              恢复已忽略的 {dismissedKeys.length} 条
+              {/* 不写「N 条」:这个记录是本机的历史累计,里面有前几周留下的键,
+                  说出来会与当前这屏剩下的条数对不上。 */}
+              恢复被收起的建议
             </button>
           )}
         </div>

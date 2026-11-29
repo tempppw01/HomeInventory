@@ -2,6 +2,7 @@
 //   npm run test:unit
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { insightKey, filterDismissed, addDismissed, parseDismissed, readDismissed, persistDismissed, clearDismissed } from "../../src/lib/insight-dismiss.ts";
 
@@ -58,6 +59,21 @@ test("忽略状态写入和清理被浏览器拒绝时,返回可反馈的结果�
   assert.equal(persistDismissed(() => { throw new Error("quota exceeded"); }, ["k2"]), false);
   assert.equal(clearDismissed(() => {}), true);
   assert.equal(clearDismissed(() => { throw new Error("storage disabled"); }), false);
+});
+
+test("建议卡片的收尾文案与当前这屏一致,不引用本机历史累计数", () => {
+  // 两处措辞此前会误导:
+  //   · 全收起时写「这条建议你都不需要了」—— 收起的是 2~3 条,量词是错的;
+  //   · 恢复按钮写「恢复已忽略的 N 条」—— N 是本机累计(含前几周留下的键),
+  //     与当前这屏剩下的条数对不上,用户会以为页面上多算了。
+  const card = readFileSync(new URL("../../src/components/ai-insights-card.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(card, /这条建议你都不需要了/);
+  assert.match(card, /这周的建议都收起来了。/);
+  assert.doesNotMatch(card, /恢复已忽略的 \{dismissedKeys\.length\} 条/);
+  assert.match(card, /恢复被收起的建议/);
+  // 同一屏的可见建议只算一次,三处共用(否则「全部标为已读」的显隐可能与列表不一致)
+  const calls = card.match(/filterDismissed\(payload\.insights, dismissedKeys\)/g) ?? [];
+  assert.equal(calls.length, 1, `filterDismissed 在卡片里被调用了 ${calls.length} 次,应只算一次再共用`);
 });
 
 test("解析本地记录:坏数据当空数组", () => {
