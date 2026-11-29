@@ -40,7 +40,25 @@ const finish = async (code) => {
   process.exit(code);
 };
 
-/** 以指定账号登录,并打开设置页(展开折叠分组) */
+/** 当前会话是谁 —— 用来确认「确实换成了目标账号」 */
+const sessionUsername = () => page.evaluate(async () => {
+  try {
+    const response = await fetch("/api/auth/session", { cache: "no-store" });
+    const body = await response.json();
+    return body?.user?.username ?? null;
+  } catch {
+    return null;
+  }
+});
+
+/**
+ * 以指定账号登录,并打开设置页(展开折叠分组)。
+ *
+ * ★ 2026-11-30 实测:此前它只判断「登录表单还在不在」,而**登录失败时表单当然还在**,
+ * 于是它照样返回 ok 并继续往下量 —— 「成员账号能登录」被报成 PASS,紧接着 5 条成员断言
+ * 用管理员会话去量,全红且原因写着「看不到说明」「控件没置灰」,看起来像产品坏了。
+ * 现在:登录后核对 `/api/auth/session` 到底是谁的会话,不是目标账号就如实返回失败原因。
+ */
 const openSettingsAs = async (user, pass) => {
   // 先进入应用再登出:在 about:blank 上发 /api/... 会因没有 origin 而报 URL 解析失败
   await page.goto(BASE);
@@ -53,9 +71,13 @@ const openSettingsAs = async (user, pass) => {
     await page.fill("#auth-password", pass);
     await page.click('button[type="submit"]');
     await page.waitForTimeout(3200);
-  } else {
-    const state = await page.evaluate(() => ({ hasForm: Boolean(document.querySelector("#auth-username")) }));
-    if (state.hasForm) return { ok: false, detail: "登录表单未消失" };
+  }
+  if (await page.locator("#auth-username").count()) {
+    return { ok: false, detail: `${user} 登录失败:仍停在登录页(账号不存在或密码不对)` };
+  }
+  const current = await sessionUsername();
+  if (!current || current.toLowerCase() !== user.toLowerCase()) {
+    return { ok: false, detail: `${user} 登录失败:当前会话是 ${current ?? "(未登录)"},不是 ${user}(账号不存在或密码不对)` };
   }
   await dismissBlockingDialogs(page);
   await page.goto(`${BASE}/settings`);
@@ -187,7 +209,11 @@ const viewerSettingsState = () => page.evaluate(() => {
 
 // ---------- ③ 接口侧抽查:界面藏了,接口也不能松 ----------
 {
-  await openSettingsAs(MEMBER_USER, MEMBER_PASS);
+  // 没有成员会话时量不了这一节:所有请求都会是 401,而「401」既不是「403 守住了」也不是
+  // 「接口松了」—— 把它报成一条越权问题,等于拿「这台实例没有成员账号」去指责接口。
+  const memberLogin = await openSettingsAs(MEMBER_USER, MEMBER_PASS);
+  if (!memberLogin.ok) console.log(`      ⚠ 跳过接口越权抽查:${memberLogin.detail}`);
+  else {
   const codes = await page.evaluate(async () => {
     const probe = async (method, path, body) => {
       const response = await fetch(path, {
@@ -209,6 +235,7 @@ const viewerSettingsState = () => page.evaluate(() => {
 
   const lax = Object.entries(codes).filter(([, status]) => status !== 403);
   check("成员调用管理员接口一律 403", lax.length === 0, lax.map(([name, status]) => `${name}=${status}`).join(","));
+  }
 }
 
 const failed = results.filter((entry) => !entry.ok);
