@@ -86,6 +86,24 @@ test("开封后冷藏既算进摘要件数,也由 afterOpen 交出来给界面�
   assert.match(fridgeSummary(plan), /该冷藏 2 件,1 件还没放好/);
 });
 
+test("只有「开封后冷藏」的物品时,摘要不会说「0 件已放好」", () => {
+  // 实测(概览「冰箱清单」一句):只有一件 COLD_AFTER_OPEN 时,
+  // 旧实现走进「没有没放好的」分支,输出「0 件已放好」——
+  // 明明一件都没放好(total 是 1 件),却把 0 当成结论。
+  const onlyAfterOpen = fridgePlan([item({ id: "a", name: "酱油", storage: "COLD_AFTER_OPEN" })]);
+  const text = fridgeSummary(onlyAfterOpen);
+  assert.equal(text, "该冷藏 1 件,1 件开封后再冷藏");
+  assert.doesNotMatch(text, /0 件已放好/);
+
+  // 已放好 + 开封后冷藏同时存在:两个数都要露出来,不能只报其中一边。
+  const mixed = fridgePlan([
+    item({ id: "b", name: "鸡蛋", storage: "COLD", locationName: "冷藏层" }),
+    item({ id: "c", name: "酱油", storage: "COLD_AFTER_OPEN" }),
+    item({ id: "d", name: "果酱", storage: "COLD_AFTER_OPEN" }),
+  ]);
+  assert.equal(fridgeSummary(mixed), "该冷藏 3 件,1 件已放好,2 件开封后再冷藏");
+});
+
 test("空库不报错", () => {
   const plan = fridgePlan([]);
   assert.deepEqual({ total: plan.total, unplaced: plan.unplaced.length, placed: plan.placed.length }, { total: 0, unplaced: 0, placed: 0 });

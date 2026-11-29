@@ -42,9 +42,24 @@ export function fridgePlan(items: readonly FridgeInput[]): FridgePlan {
   return { total: cold.length + afterOpen.length, placed, unplaced, afterOpen };
 }
 
-/** 一行摘要:没有需要冷藏的东西时返回 null,界面据此整块隐藏。 */
+/**
+ * 一行摘要:没有需要冷藏的东西时返回 null,界面据此整块隐藏。
+ *
+ * 三种情况都要说人话:
+ *   · 有没放好的 → 说清总数与没放好的件数;
+ *   · 全都放好了、而且没有「开封后才要冷藏」的 → 「N 件已放好」;
+ *   · 全都放好了、但库里有「开封后才要冷藏」的 → 必须把它说出来。
+ *     最后一档此前落进了第二种,于是只有 COLD_AFTER_OPEN 物品时概览会写
+ *     「0 件已放好」—— 一件都没放好却说是 0 件已放好,而 total 明明是 1 件。
+ */
 export function fridgeSummary(plan: FridgePlan) {
   if (!plan.total) return null;
-  if (!plan.unplaced.length) return `${plan.placed.length} 件已放好`;
-  return `该冷藏 ${plan.total} 件,${plan.unplaced.length} 件还没放好`;
+  if (plan.unplaced.length) return `该冷藏 ${plan.total} 件,${plan.unplaced.length} 件还没放好`;
+  if (plan.afterOpen.length) {
+    const parts = [`该冷藏 ${plan.total} 件`];
+    if (plan.placed.length) parts.push(`${plan.placed.length} 件已放好`);
+    parts.push(`${plan.afterOpen.length} 件开封后再冷藏`);
+    return parts.join(",");
+  }
+  return `${plan.placed.length} 件已放好`;
 }
