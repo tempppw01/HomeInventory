@@ -215,6 +215,102 @@ if (url) {
   }
 }
 
+// ---------------------------------------------------------------- 对象存储(OSS)配了但连不上时
+// 由来:`docs/verification.md` 把「对象存储上传」记为未覆盖(需要真实 OSS)。**成功路径**确实需要真实存储,
+// 但**失败路径**完全可以在这里验,而且它更要紧:配错/连不上时不能谎报成功、不能在本地留下孤儿文件。
+// 做法:用管理员接口把存储方式改成 `both`(先写本地、再传 OSS),把 endpoint 指向一个没人监听的端口,
+// 然后上传 —— 然后看三件事:① 返回错误而不是成功;② 本地不留孤儿(`both` 不写入一半就撒手);
+// ③ 改回 local 后一切恢复正常(不把探针实例搞坏)。
+{
+  const settingsOf = async () => {
+    const response = await fetch(`${BASE}/api/settings/oss`, { headers: { cookie } });
+    const text = await response.text();
+    let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+    return { status: response.status, body };
+  };
+  const patchSettings = async (payload) => {
+    const response = await fetch(`${BASE}/api/settings/oss`, { method: "PATCH", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(payload) });
+    const text = await response.text();
+    let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+    return { status: response.status, body };
+  };
+  // 本地目录要问服务端要,别自己猜(此前猜过一次,猜错了)
+  const countLocalFiles = async (dir) => {
+    const { readdir, stat } = await import("node:fs/promises");
+    const walk = async (current) => {
+      let total = 0;
+      for (const entry of await readdir(current, { withFileTypes: true }).catch(() => [])) {
+        const next = path.join(current, entry.name);
+        if (entry.isDirectory()) total += await walk(next);
+        else if ((await stat(next).catch(() => null))?.isFile()) total += 1;
+      }
+      return total;
+    };
+    return walk(dir);
+  };
+
+  const original = await settingsOf();
+  const managedByEnv = Boolean(original.body?.managedByEnvironment);
+  check("(前置)能读到图片存储设置", original.status === 200 && Boolean(original.body), JSON.stringify(original.body).slice(0, 120));
+  if (original.status !== 200 || managedByEnv) {
+    check("OSS 失败路径检查已跳过(存储方式由环境变量管理,改不动)", false, `managedByEnvironment=${managedByEnv}`);
+  } else {
+    const localDir = String(original.body.localDirectory || "");
+    const filesBefore = localDir ? await countLocalFiles(localDir) : -1;
+    try {
+      const switched = await patchSettings({
+        storageMode: "both",
+        localDirectory: localDir,
+        region: "oss-cn-hangzhou",
+        endpoint: "http://127.0.0.1:9", // 保证连不上(没人监听)
+        bucket: "probe-bucket",
+        directory: "home-inventory",
+        accessKeyId: "probe-key",
+        accessKeySecret: "probe-secret",
+      });
+      check("(前置)能把存储方式切成 both + 一个连不上的 endpoint", switched.status === 200, `status=${switched.status} ${JSON.stringify(switched.body).slice(0, 120)}`);
+
+      if (switched.status === 200) {
+        const bytes = await sharp({ create: { width: 24, height: 24, channels: 3, background: "#654321" } }).png().toBuffer();
+        const failedUpload = await upload(bytes, "oss-unreachable.png", "image/png");
+        check("OSS 连不上时上传返回错误,而不是谎报成功", failedUpload.status >= 400 && !failedUpload.body?.url, `status=${failedUpload.status} ${failedUpload.text.slice(0, 140)}`);
+        check("错误信息不是内部堆栈(给出的是能看懂的话)", !/at .*\(.*:\d+:\d+\)|Error:.*\n\s+at /.test(failedUpload.text), failedUpload.text.slice(0, 140));
+        const filesAfter = await countLocalFiles(localDir);
+        check("both 模式传 OSS 失败时,本地不会留下写了一半的孤儿文件", filesAfter === filesBefore, `之前 ${filesBefore} 个 → 之后 ${filesAfter} 个`);
+      }
+    } finally {
+      // 一定要还原:探针实例不该被套件改成 OSS 模式
+      const restored = await patchSettings({
+        storageMode: "local",
+        localDirectory: localDir || original.body.localDirectory || "/app/data/uploads",
+        region: original.body.region || "",
+        endpoint: original.body.endpoint || "",
+        bucket: original.body.bucket || "",
+        directory: original.body.directory || "home-inventory",
+        accessKeyId: original.body.accessKeyId || "",
+        publicBaseUrl: original.body.publicBaseUrl || "",
+      });
+      check("存储方式已还原为 local(不把探针实例留在 OSS 模式)", restored.status === 200, `status=${restored.status}`);
+      const bytes = await sharp({ create: { width: 24, height: 24, channels: 3, background: "#0f172a" } }).png().toBuffer();
+      const normal = await upload(bytes, "after-restore.png", "image/png");
+      check("还原后上传恢复正常", normal.status === 200 && typeof normal.body?.url === "string", `status=${normal.status} ${normal.text.slice(0, 120)}`);
+      // 这张也别留在磁盘上:挂到一件探针物品上,再删物品 —— 用应用自己的清理路径收尾
+      const probe = await call("POST", "/api/items", { name: "OSS 还原探针", category: "日用", type: "DURABLE", unit: "件", quantity: 1, minQuantity: 0, remainingPercent: 100 });
+      const probeId = probe.body?.id ?? null;
+      if (probeId && normal.body?.url) {
+        await call("PATCH", `/api/items/${probeId}`, { imageUrl: normal.body.url });
+        await call("DELETE", `/api/items/${probeId}`, { permanent: true });
+        const gone = await fetch(`${BASE}${normal.body.url}`, { headers: { cookie } });
+        check("还原后上传的探针图已随物品删除清理掉(不留文件)", gone.status === 404, `status=${gone.status}`);
+      } else {
+        check("(前置)还原后的探针物品建好了", false, JSON.stringify(probe.body).slice(0, 120));
+      }
+    }
+  }
+}
+
 const failed = results.filter((entry) => !entry.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);
 if (failed.length) for (const entry of failed) console.log(`[${entry.name}] ${entry.detail}`);
