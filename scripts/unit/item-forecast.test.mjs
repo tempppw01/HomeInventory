@@ -116,7 +116,7 @@ test("「算不算有节奏」那条线只有一份,且按单位定义", () => {
   // 三处各写一个 0.1 是这次踩过的坑:consumeRate 统一成「窗口平均」之后,
   // 0.1 意味着「一个月至少用掉 3 个单位」,不少用得不快但有规律的东西被当成没节奏。
   // 现在都引用 restock-limits 的 MIN_CONSUME_RATE(一个窗口至少 1 个单位)。
-  for (const file of ["src/lib/item-forecast.ts", "src/lib/item-metrics.ts", "src/lib/spend-forecast.ts"]) {
+  for (const file of ["src/lib/item-forecast.ts", "src/lib/item-metrics.ts", "src/lib/spend-forecast.ts", "src/lib/household-report.ts"]) {
     const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
     assert.match(source, /MIN_CONSUME_RATE/, `${file} 应引用共享阈值`);
     assert.doesNotMatch(source, /consumeRate\s*[<>=!]+\s*0\.1/, `${file} 里不该再写死 0.1`);

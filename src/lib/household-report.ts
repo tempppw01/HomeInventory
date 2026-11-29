@@ -3,6 +3,7 @@ import { isLowStock } from "@/lib/low-stock";
 import { inDaysPhrase } from "@/lib/expiry-status";
 import { isWithinExpiryWindowDays } from "@/lib/expiry-status";
 import { PREFERENCE_LIMITS } from "@/lib/preference-limits";
+import { MIN_CONSUME_RATE } from "@/lib/restock-limits";
 //
 // 盘点结果、支出预测、冰箱清单、AI 建议平时分散在不同面板里,
 // 想给家人看一眼「这个家现在什么状况」时没有现成的出口。
@@ -86,7 +87,10 @@ export function buildHouseholdReport(input: ReportInput): HouseholdReport {
   for (const item of input.items) {
     value += (item.price ?? 0) * item.quantity;
     const rate = item.consumeRate ?? 0;
-    if (item.type === "CONSUMABLE" && rate >= 0.1 && (item.price ?? 0) > 0) monthlySpend += rate * 30 * (item.price ?? 0);
+    // 与概览的「按当前用量预计」用同一条线:低于 MIN_CONSUME_RATE 不算有节奏。
+    // 这里此前自己写死 0.1 —— 阈值收到一处之后仍漏了它,于是同一件慢速消耗品
+    // 在概览里计入了月支出、在月报里不算,两页对不上。
+    if (item.type === "CONSUMABLE" && rate >= MIN_CONSUME_RATE && (item.price ?? 0) > 0) monthlySpend += rate * 30 * (item.price ?? 0);
     // 用月报自己的 now,暂停补货中的物品不进「该补货的」——与概览/提醒中心同一个口径
     if (isLowStock(item, input.now.getTime())) lowStock.push(item.name);
   }

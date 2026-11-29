@@ -124,6 +124,16 @@ test("一句话结论按严重程度挑选", () => {
   assert.equal(reportHeadline(buildHouseholdReport({ ...EMPTY })), "库存状态良好,暂时没有需要特别处理的事");
 });
 
+test("慢速但真实的消耗品也要计入月支出(与概览同一条线)", () => {
+  // 阈值收到一处之前,这里写死 0.1:一件一个月用掉 1 个单位的东西(rate = 1/30)
+  // 在概览的「按当前用量预计」里算过,月报却不计 —— 两页对不上。
+  const slow = buildHouseholdReport({
+    ...EMPTY,
+    items: [{ ...baseItem({ name: "洗洁精", consumeRate: 1 / 30, price: 12 }), category: "清洁", remainingPercent: 100 }],
+  });
+  assert.equal(Math.round(slow.monthlySpend), 12, "rate × 30 × 单价 = 1 瓶 × 12 元");
+});
+
 test("暂停补货中的物品不进「该补货的」", () => {
   // 月报此前也没把 now 传下去,于是同一件暂停了的东西:概览不提它、月报照列。
   const paused = (until) => ({
