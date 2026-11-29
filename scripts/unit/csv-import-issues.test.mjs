@@ -91,3 +91,20 @@ test("整个文件就是一段没闭合的引号:说的是引号问题,而不是
   assert.match(issues[0].error, /引号没有闭合/);
   assert.doesNotMatch(issues[0].error, /没有内容/);
 });
+
+test("日期格式对但日子不存在:当作「看不懂」跳过那一行,而不是丢给服务端", () => {
+  // 由来(2026-11-30 实测代码):toDate 只校验格式不校验日历,
+  // 于是 2026-02-30 / 2026-13-05 会被原样发给接口,由服务端回「这个日期不存在」——
+  // 而导入侧的口径是「报出列名与原文并跳过这一行」,让用户改完再导。
+  for (const broken of ["2026-02-30", "2026-13-05", "2026/2/31"]) {
+    const { items, issues } = csvToItems(["名称,数量,单位,分类,类型,到期日期", `测·坏日期,1,盒,食品,消耗品,${broken}`].join("\n"));
+    assert.equal(items.length, 0, `${broken} 不该被导入`);
+    assert.equal(issues.length, 1, `${broken} 应该报一条`);
+    assert.match(issues[0].error, /到期日期/);
+    assert.ok(issues[0].error.includes(broken) || /看不懂/.test(issues[0].error), issues[0].error);
+  }
+  // 闰年 2/29 是真实存在的日子,不许误杀
+  const leap = csvToItems(["名称,数量,单位,分类,类型,到期日期", "测·闰日,1,盒,食品,消耗品,2028-02-29"].join("\n"));
+  assert.deepEqual(leap.issues, []);
+  assert.equal(leap.items[0]?.expiryDate, "2028-02-29");
+});

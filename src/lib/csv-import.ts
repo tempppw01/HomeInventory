@@ -116,7 +116,16 @@ function toDate(value: string): string | undefined {
   if (!trimmed) return undefined;
   // 常见写法 2026/11/21、2026-11-21、2026.11.21 统一成 ISO 日期
   const match = trimmed.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
-  if (match) return `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
+  if (match) {
+    const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+    // 格式对但日子不存在(2026-02-30 / 2026-13-05)必须**在这里**就判掉:
+    // 否则这一行会被原样发给接口,由服务端回一句「这个日期不存在」——
+    // 而导入侧的口径是「填了但看不懂,报出列名与原文并跳过这一行」,让用户改完再导。
+    const date = new Date(year, month - 1, day);
+    const real = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+    if (!real) return undefined;
+    return `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
+  }
   const parsed = new Date(trimmed);
   return Number.isNaN(parsed.getTime()) ? undefined : localDateString(parsed);
 }
