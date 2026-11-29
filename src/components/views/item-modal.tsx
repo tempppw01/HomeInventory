@@ -363,8 +363,11 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
         {draft.purchaseDate && draft.expiryDate && draft.expiryDate < draft.purchaseDate && (
           <p className="m-0 px-3 py-2.5 text-xs leading-5" style={{ background: "var(--warning-soft, #fff4dc)", color: "#8a571c" }}>到期日期({draft.expiryDate})早于购入日期({draft.purchaseDate}),保存后会立刻算作过期,建议改一下。</p>
         )}
-        <FormRow label="备注">
-          <textarea className="input min-h-20 resize-none" aria-label="备注" value={draft.notes} onChange={(e) => set("notes", e.target.value)} placeholder="规格、保修、使用提示..." />
+        <FormRow label="备注" hint={draft.notes.length >= 480 ? `已填 ${draft.notes.length}/500 字,超出会被服务端拒绝` : undefined}>
+          {/* 上限与服务端一致(validation.ts 的 optionalText(500, "备注")):
+              此前这里没有 maxLength,粘一篇长文进去,保存时会被接口顶回来「备注最多 500 个字」,
+              而输入框本身不给任何提示 —— 用户只能自己数。 */}
+          <textarea className="input min-h-20 resize-none" maxLength={500} aria-label="备注" value={draft.notes} onChange={(e) => set("notes", e.target.value)} placeholder="规格、保修、使用提示..." />
         </FormRow>
       </AccordionRow>
     </div>

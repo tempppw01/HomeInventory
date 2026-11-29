@@ -434,3 +434,23 @@ test("表单里够得着的「填过头」都说得出是哪一项(不再是英�
     assert.doesNotMatch(result.error.issues[0].message, englishInternals);
   }
 });
+
+test("输入框的上限与服务端一致 —— 不让用户白填一场再被顶回来", () => {
+  // 由来(2026-11-30 实测代码):物品的「备注」输入框没有 maxLength,而接口上限是 500 字;
+  // 任务弹窗的「任务名称 / 备注」同样没有。粘一篇长文进去,保存时被接口拒绝
+  // (「备注最多 500 个字」),而输入框不给任何提示 —— 用户只能自己数字数。
+  const schema = readFileSync("src/lib/validation.ts", "utf8");
+  const itemModal = readFileSync("src/components/views/item-modal.tsx", "utf8");
+  const tasksView = readFileSync("src/components/views/tasks-view.tsx", "utf8");
+
+  // 先确认服务端上限(改这两处的话,下面的界面断言也要跟着改)
+  assert.match(schema, /\.max\(80, "物品名称最多 80 个字"\)/);
+  assert.match(schema, /notes: optionalText\(500, "备注"\)/);
+  assert.match(schema, /\.max\(80, "任务名称最多 80 个字"\)/);
+  assert.match(schema, /description: z\.string\(\)\.max\(500, "任务备注最多 500 个字"\)/);
+
+  for (const [file, source] of [["物品弹窗", itemModal], ["任务弹窗", tasksView]]) {
+    assert.match(source, /maxLength=\{80\}/, `${file} 的名称/标题输入框应限 80 字`);
+    assert.match(source, /maxLength=\{500\}/, `${file} 的备注输入框应限 500 字`);
+  }
+});
