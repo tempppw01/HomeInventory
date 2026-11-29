@@ -13,6 +13,7 @@ import type { Item, Location } from "@/types";
 import { wouldFormLocationCycle } from "@/lib/location-tree";
 import { ReadOnlyContext } from "@/components/shared";
 import { lowStockTrigger } from "@/lib/low-stock";
+import { dedupeReminders } from "@/lib/reminder-rows";
 import { APP_VERSION } from "@/lib/version";
 import { Field } from "@/components/ui-kit";
 import { Empty, ListRow } from "@/components/ui-kit";
@@ -60,17 +61,23 @@ export function Modal({ title, subtitle, onClose, children }: { title: string; s
 }
 
 export function NotificationsModal({ lowStock, expiring, expired, onClose, onOpenItem, onOpenDetail, onDispose, onShopping, weeklyReview, onStartReview }: { lowStock: Item[]; expiring: Item[]; expired: Item[]; onClose: () => void; onOpenItem: (item: Item) => void; onOpenDetail: (item: Item) => void; onDispose: (item: Item) => void; onShopping: () => void; weeklyReview?: { weeklyReviewEnabled: boolean; weeklyReviewDay: number } | null; onStartReview?: () => void }) {
+  // 同一件东西只提醒一次(过期 > 临期 > 低库存)。此前只做了两处去重,漏了「临期 ∩ 低库存」:
+  // 一件又快到期、库存也见底的东西会列两行,而顶部「N 条待处理事项」数的是行数,比件数多。
+  const [expiredGroup, expiringGroup, lowStockGroup] = dedupeReminders([
+    { key: "expired" as const, items: expired },
+    { key: "expiring" as const, items: expiring },
+    { key: "lowStock" as const, items: lowStock },
+  ]);
   const alerts = [
-    ...expired.map((item) => ({ item, label: `${["食品", "饮品"].includes(item.category) ? "食品" : "物品"}已过期 · ${new Date(item.expiryDate!).toLocaleDateString("zh-CN")}`, color: "var(--danger)" })),
-    ...expiring.filter((item) => !expired.some((old) => old.id === item.id)).map((item) => ({ item, label: `${["食品", "饮品"].includes(item.category) ? "食品即将到期" : "即将到期"} · ${new Date(item.expiryDate!).toLocaleDateString("zh-CN")}`, color: "var(--warning)" })),
-    ...lowStock.filter((item) => !expired.some((old) => old.id === item.id)).map((item) => ({ item, label: lowStockTrigger(item) === "liquid" ? `剩余量仅 ${Math.round(item.remainingPercent)}%` : `库存仅剩 ${item.quantity} ${item.unit}`, color: "#e37d25" })),
+    ...expiredGroup.items.map((item) => ({ item, label: `${["食品", "饮品"].includes(item.category) ? "食品" : "物品"}已过期 · ${new Date(item.expiryDate!).toLocaleDateString("zh-CN")}`, color: "var(--danger)" })),
+    ...expiringGroup.items.map((item) => ({ item, label: `${["食品", "饮品"].includes(item.category) ? "食品即将到期" : "即将到期"} · ${new Date(item.expiryDate!).toLocaleDateString("zh-CN")}`, color: "var(--warning)" })),
+    ...lowStockGroup.items.map((item) => ({ item, label: lowStockTrigger(item) === "liquid" ? `剩余量仅 ${Math.round(item.remainingPercent)}%` : `库存仅剩 ${item.quantity} ${item.unit}`, color: "#e37d25" })),
   ];
   // 今天是用户设定的每周盘点日 → 给一个直接进入盘点的入口。
   // (这个偏好以前是死开关:能设、能存、没人用。)
   const weeklyDue = isWeeklyReviewDay(weeklyReview);
 
-  return <Modal title="提醒中心" subtitle={alerts.length ? `${alerts.length} 条待处理事项` : undefined} onClose={onClose}>
-    {weeklyDue && onStartReview && <div className="mb-2 flex items-center gap-3 rounded-2xl p-3" style={{ background: "var(--primary-soft)" }}>
+  return <Modal title="提醒中心" subtitle={alerts.length ? `${alerts.length} 条待处理事项` : undefined} onClose={onClose}>    {weeklyDue && onStartReview && <div className="mb-2 flex items-center gap-3 rounded-2xl p-3" style={{ background: "var(--primary-soft)" }}>
       <CalendarCheck size={18} className="shrink-0" style={{ color: "var(--primary)" }} />
       <span className="min-w-0 flex-1 text-sm font-bold">今天是你设定的每周盘点日({weekdayLabel(weeklyReview?.weeklyReviewDay ?? 0)})</span>
       <button type="button" onClick={onStartReview} className="btn-primary h-9 shrink-0 px-3 text-xs">开始盘点</button>
