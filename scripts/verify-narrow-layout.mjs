@@ -22,8 +22,8 @@ async function waitForAsyncCards(page) {
       if (text.includes("正在看家里的情况")) return "loading";
       const items = card.querySelectorAll("li b").length;
       if (items > 0) return "ready";
-      // 明确的终态:没有建议了 / 未配置 / 出错
-      if (/不需要了|已经收起来|暂不可用|没有可用|去设置/.test(text)) return "ready";
+      // 明确的终态:没有建议了 / 未配置 / 出错(包含可重试状态)
+      if (/不需要了|已经收起来|暂不可用|没有可用|去设置|暂时无法更新/.test(text)) return "ready";
       return "loading";
     });
     if (state === "ready") return true;

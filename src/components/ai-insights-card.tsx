@@ -2,7 +2,7 @@
 
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { addDismissed, filterDismissed, insightKey, parseDismissed } from "@/lib/insight-dismiss";
-import { RotateCcw, Sparkles, X } from "lucide-react";
+import { LoaderCircle, RotateCcw, Sparkles, X } from "lucide-react";
 import { ReadOnlyContext } from "@/components/shared";
 
 async function jsonRequest<T>(url: string, options?: RequestInit): Promise<T> {
@@ -26,7 +26,7 @@ type Payload = { headline: string; insights: Insight[]; generatedAt: string; mod
 
 /**
  * 概览页的「AI 本周建议」。
- * 打开页面就自动请求一次,不需要用户点任何按钮;失败时整块自己消失,不打扰主流程。
+ * 打开页面后在空闲时自动请求;失败时保留可重试入口,不阻断概览主流程。
  */
 export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvailable: boolean; onRestock: (itemId: string) => void; onOpenItem: (itemId: string) => void }) {
   // 只读账号看得到建议,但「加到采购清单」是写操作(POST /api/purchases 一类的接口会 403)——
@@ -58,6 +58,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
   };
   const [payload, setPayload] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState("");
   const requestId = useRef(0);
   const loadInsights = useCallback(async () => {
@@ -66,9 +67,15 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
     setError("");
     try {
       const data = await jsonRequest<Payload>("/api/ai/insights", { headers: { "x-background": "1" } });
-      if (requestId.current === currentRequest) setPayload(data);
+      if (requestId.current === currentRequest) {
+        setPayload(data);
+        setHasLoaded(true);
+      }
     } catch (cause) {
-      if (requestId.current === currentRequest) setError(cause instanceof Error ? cause.message : "暂时无法生成建议,请检查网络后重试。");
+      if (requestId.current === currentRequest) {
+        setError(cause instanceof Error ? cause.message : "暂时无法生成建议,请检查网络后重试。");
+        setHasLoaded(true);
+      }
     } finally {
       if (requestId.current === currentRequest) setLoading(false);
     }
@@ -116,11 +123,11 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
         </div>
       )}
 
-      {error && !payload && (
+      {error && !payload && hasLoaded && (
         <div className="mt-3 rounded-2xl p-3" role="alert" style={{ background: "var(--surface-soft)" }}>
           <p className="mb-2 text-sm">{error}</p>
           <button type="button" onClick={() => void loadInsights()} disabled={loading} className="tap-target inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold disabled:opacity-60" style={{ background: "var(--primary-soft)", color: "var(--primary)" }}>
-            <RotateCcw size={15} aria-hidden="true" />{loading ? "重试中…" : "重试"}
+            {loading ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <RotateCcw size={15} aria-hidden="true" />}{loading ? "重试中…" : "重试"}
           </button>
         </div>
       )}
