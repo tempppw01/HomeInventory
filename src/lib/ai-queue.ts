@@ -7,20 +7,30 @@
 // 实现上是最朴素的内存队列:单进程、并发 1、同一物品去重、最多 2 次尝试。
 // 进程重启会丢掉排队的任务 —— 因此后台分析只是「锦上添花」,丢失不影响任何用户操作;
 // 需要补齐时跑 scripts/ai-backfill.ts。
+//
+// **记账规则住在 lib/analysis-queue.ts**(纯函数、有单测):入队去重、失败重排一次、
+// 成功后清掉重试记录。此前这些状态散在这里的几个模块级变量里,其中「已重试过」那个 Set
+// 只增不减 —— 一件物品失败过一次后,以后每次失败都会被当成「已经重试过了」直接放弃。
 import { getAiConfig } from "@/lib/ai";
 import { analyzeItemInBackground } from "@/lib/ai-analyze";
 import { prisma } from "@/lib/prisma";
+import {
+  EMPTY_ANALYSIS_QUEUE,
+  analysisQueueSize,
+  enqueueAnalysis,
+  settleAnalysis,
+  startNextAnalysis,
+  type AnalysisQueueState,
+} from "@/lib/analysis-queue";
 
-const queue: string[] = [];
-const pending = new Set<string>();
-let running = false;
+let state: AnalysisQueueState = EMPTY_ANALYSIS_QUEUE;
 
 /** 把一件物品排进后台分析队列(调用方不需要 await)。 */
 export function enqueueItemAnalysis(itemId: string) {
-  if (pending.has(itemId)) return;
-  pending.add(itemId);
-  queue.push(itemId);
-  void drain();
+  const next = enqueueAnalysis(state, itemId);
+  const added = next !== state;
+  state = next;
+  if (added) void drain();
 }
 
 async function analyzeOne(itemId: string) {
@@ -66,37 +76,26 @@ async function analyzeOne(itemId: string) {
 }
 
 async function drain() {
-  if (running) return;
-  running = true;
-  try {
-    while (queue.length) {
-      const itemId = queue.shift();
-      if (!itemId) break;
-      try {
-        await analyzeOne(itemId);
-      } catch (error) {
-        // 只重排一次:上游抖动时给它一次机会,持续失败就放弃,避免堆积。
-        if (!retried.has(itemId)) {
-          retried.add(itemId);
-          queue.push(itemId);
-        } else {
-          console.warn("[ai-queue] 放弃分析", itemId, error instanceof Error ? error.message : error);
-        }
-      } finally {
-        // 队列里没有这个 id 了才释放,避免和重排冲突
-        if (!queue.includes(itemId)) pending.delete(itemId);
-      }
-      // 单并发 + 轻微间隔,别把上游打满
-      await new Promise((resolve) => setTimeout(resolve, 400));
+  for (;;) {
+    const taken = startNextAnalysis(state);
+    if (!taken.itemId) return;
+    state = taken.state;
+    let outcome: "done" | "failed" = "done";
+    try {
+      await analyzeOne(taken.itemId);
+    } catch (error) {
+      // 只重排一次:上游抖动时给它一次机会,持续失败就放弃,避免堆积。
+      outcome = "failed";
+      const hadRetry = state.retried.includes(taken.itemId);
+      if (hadRetry) console.warn("[ai-queue] 放弃分析", taken.itemId, error instanceof Error ? error.message : error);
     }
-  } finally {
-    running = false;
+    state = settleAnalysis(state, taken.itemId, outcome);
+    // 单并发 + 轻微间隔,别把上游打满
+    await new Promise((resolve) => setTimeout(resolve, 400));
   }
 }
 
-const retried = new Set<string>();
-
 /** 供脚本/调试查询队列状态。 */
 export function aiQueueState() {
-  return { running, queued: queue.length, pending: pending.size };
+  return { ...analysisQueueSize(state), running: state.running };
 }
