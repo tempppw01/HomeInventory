@@ -45,31 +45,47 @@ const HEADER_ALIASES: Record<string, string> = {
 
 /** 逐字符解析,支持引号包裹、引号转义、字段内换行、CRLF 与 UTF-8 BOM。 */
 export function parseCsv(text: string): string[][] {
+  return parseCsvDetailed(text).rows;
+}
+
+/**
+ * 解析并**如实报告「引号没闭合」**。
+ *
+ * 由来(2026-11-30 实测代码):原先只有 parseCsv,遇到没闭合的引号(手改表格时最常见的一类错误)
+ * 会一路当成「还在引号里」吞到文件末尾 —— 于是最后一行被静默拼成一条古怪的记录并导入,
+ * 用户看到的是「已导入 N 件」,而某件物品的名称/备注已经和原文件不一样了。
+ * 与项目里「填了但看不懂的值不许静默丢掉」是同一条口径:说清楚哪一行开始坏了,并丢掉那一条。
+ */
+export function parseCsvDetailed(text: string): { rows: string[][]; unterminatedQuoteFrom: number | null } {
   const cleaned = text.replace(/^\uFEFF/, "");
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  // 引号开始那一行(1 起),用于告诉用户「从第几行开始坏了」
+  let quoteStartRow: number | null = null;
 
   for (let index = 0; index < cleaned.length; index += 1) {
     const char = cleaned[index];
     if (quoted) {
       if (char === '"') {
         if (cleaned[index + 1] === '"') { field += '"'; index += 1; }
-        else quoted = false;
+        else { quoted = false; quoteStartRow = null; }
       } else field += char;
       continue;
     }
-    if (char === '"') { quoted = true; continue; }
+    if (char === '"') { quoted = true; quoteStartRow = rows.length + 1; continue; }
     if (char === ",") { row.push(field); field = ""; continue; }
     if (char === "\n") { row.push(field); rows.push(row); row = []; field = ""; continue; }
     if (char === "\r") continue;
     field += char;
   }
-  if (field.length || row.length) { row.push(field); rows.push(row); }
+  const unterminatedQuoteFrom = quoted ? (quoteStartRow ?? rows.length + 1) : null;
+  // 引号没闭合时,末尾这条是「把后面所有内容都吞进去」的产物 —— 不收进结果,交给调用方报错。
+  if (!quoted && (field.length || row.length)) { row.push(field); rows.push(row); }
 
   // 丢掉完全空白的行(表格软件常在末尾留空行)
-  return rows.filter((entry) => entry.some((cell) => cell.trim() !== ""));
+  return { rows: rows.filter((entry) => entry.some((cell) => cell.trim() !== "")), unterminatedQuoteFrom };
 }
 
 function toNumber(value: string): number | undefined {
@@ -120,8 +136,11 @@ export type CsvItemRow = Record<string, unknown> & { name: string };
  * 缺名称、行数超限都记进 issues,而不是静默丢弃 —— 用户需要知道哪一行没导进去。
  */
 export function csvToItems(text: string, limit = 1000): { items: CsvItemRow[]; issues: CsvIssue[] } {
-  const rows = parseCsv(text);
-  if (!rows.length) return { items: [], issues: [{ row: 0, error: "文件里没有内容" }] };
+  const { rows, unterminatedQuoteFrom } = parseCsvDetailed(text);
+  if (!rows.length) {
+    // 全是「没闭合的引号」时,rows 会是空的 —— 这时最该说的是引号问题,而不是「文件里没有内容」。
+    return { items: [], issues: [{ row: unterminatedQuoteFrom ?? 0, error: unterminatedQuoteFrom ? `第 ${unterminatedQuoteFrom} 行的引号没有闭合,文件从这里往后都读不准:请在表格软件里重新导出一次` : "文件里没有内容" }] };
+  }
 
   const headerRow = rows[0];
   const columns = headerRow.map((cell) => HEADER_ALIASES[cell.trim().toLowerCase()] ?? HEADER_ALIASES[cell.trim()] ?? "");
@@ -131,6 +150,10 @@ export function csvToItems(text: string, limit = 1000): { items: CsvItemRow[]; i
 
   const items: CsvItemRow[] = [];
   const issues: CsvIssue[] = [];
+  // 引号没闭合:末尾那条已经被解析器丢掉,这里如实说出来(否则用户只看到「已导入 N 件」)。
+  if (unterminatedQuoteFrom) {
+    issues.push({ row: unterminatedQuoteFrom, error: `第 ${unterminatedQuoteFrom} 行的引号没有闭合,这一行已跳过:请在表格软件里检查引号后重新导出` });
+  }
 
   for (let index = 1; index < rows.length; index += 1) {
     if (items.length >= limit) {

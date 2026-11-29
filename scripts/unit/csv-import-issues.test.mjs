@@ -71,3 +71,23 @@ test("带引号的字段里可以有逗号(导出的备注就是这样保存的)
   assert.deepEqual(issues, []);
   assert.equal(items[0]?.notes, "带,逗号");
 });
+test("引号没闭合:报出从哪一行开始坏,并丢掉那条被吞掉的记录", () => {
+  // 由来(2026-11-30 实测代码):手改表格最常见的错误就是删掉了一个引号。
+  // 原解析器会一路「当作还在引号里」吞到文件末尾,把剩下所有内容拼成一条古怪记录并导入 ——
+  // 用户看到「已导入 N 件」,而那件物品的名称/备注已经不是原文件里的样子了。
+  const broken = ["名称,备注", '正常物品,没问题', '"没闭合的备注,后面的内容,全被吞进来了', "又一行,也跟着遭殃"].join("\n");
+  const { items, issues } = csvToItems(broken);
+  assert.equal(items.length, 1, "只有引号闭合之前的那些行可以信");
+  assert.equal(items[0].name, "正常物品");
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].row, 3, "要说清是第 3 行开始坏的");
+  assert.match(issues[0].error, /引号没有闭合/);
+  assert.match(issues[0].error, /重新导出|检查引号/);
+});
+
+test("整个文件就是一段没闭合的引号:说的是引号问题,而不是「文件里没有内容」", () => {
+  const { items, issues } = csvToItems('"只有一个开引号\n后面还有内容');
+  assert.equal(items.length, 0);
+  assert.match(issues[0].error, /引号没有闭合/);
+  assert.doesNotMatch(issues[0].error, /没有内容/);
+});
