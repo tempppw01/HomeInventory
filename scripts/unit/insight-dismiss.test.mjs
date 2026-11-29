@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { insightKey, filterDismissed, addDismissed, parseDismissed, readDismissed } from "../../src/lib/insight-dismiss.ts";
+import { insightKey, filterDismissed, addDismissed, parseDismissed, readDismissed, persistDismissed, clearDismissed } from "../../src/lib/insight-dismiss.ts";
 
 const insight = (patch) => ({ kind: patch.kind ?? "restock", title: patch.title ?? "该补货了", itemId: patch.itemId ?? null });
 
@@ -49,6 +49,15 @@ test("本地存储被禁用或抛错时,忽略状态降级为空并允许页面�
   assert.deepEqual(readDismissed(() => null), []);
   assert.deepEqual(readDismissed(() => { throw new Error("存储被浏览器禁用"); }), []);
   assert.deepEqual(readDismissed(() => '["restock:item-1"]'), ["restock:item-1"]);
+});
+
+test("忽略状态写入和清理被浏览器拒绝时,返回可反馈的结果而不抛异常", () => {
+  let stored = "";
+  assert.equal(persistDismissed((value) => { stored = value; }, ["k1"]), true);
+  assert.equal(stored, '["k1"]');
+  assert.equal(persistDismissed(() => { throw new Error("quota exceeded"); }, ["k2"]), false);
+  assert.equal(clearDismissed(() => {}), true);
+  assert.equal(clearDismissed(() => { throw new Error("storage disabled"); }), false);
 });
 
 test("解析本地记录:坏数据当空数组", () => {

@@ -40,6 +40,26 @@ export function readDismissed(readStorage: () => string | null): string[] {
   }
 }
 
+/** 写入忽略状态;浏览器拒绝写入时返回 false,让 UI 能提示刷新后状态会恢复。 */
+export function persistDismissed(writeStorage: (value: string) => void, keys: readonly string[]): boolean {
+  try {
+    writeStorage(JSON.stringify(keys));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 清除忽略状态;存储不可用时返回 false,让 UI 能反馈恢复结果。 */
+export function clearDismissed(removeStorage: () => void): boolean {
+  try {
+    removeStorage();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 解析本地记录:非法内容一律当作空。 */
 export function parseDismissed(raw: string | null): string[] {
   if (!raw) return [];

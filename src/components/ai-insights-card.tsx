@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { addDismissed, filterDismissed, insightKey, readDismissed } from "@/lib/insight-dismiss";
+import { addDismissed, clearDismissed, filterDismissed, insightKey, persistDismissed, readDismissed } from "@/lib/insight-dismiss";
 import { LoaderCircle, RotateCcw, Sparkles, X } from "lucide-react";
 import { ReadOnlyContext } from "@/components/shared";
 
@@ -40,7 +40,9 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
     setDismissStatus(`已忽略建议：${insight.title}`);
     setDismissedKeys((current) => {
       const next = addDismissed(current, insightKey(insight));
-      try { localStorage.setItem("home-inventory-dismissed-insights", JSON.stringify(next)); } catch { /* 隐私模式忽略 */ }
+      if (!persistDismissed((value) => localStorage.setItem("home-inventory-dismissed-insights", value), next)) {
+        setDismissStatus("本次忽略仅在当前页面有效；浏览器不允许保存到本机");
+      }
       return next;
     });
   };
@@ -50,7 +52,9 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
     setDismissedKeys((current) => {
       let next = current;
       for (const insight of insights) next = addDismissed(next, insightKey(insight));
-      try { localStorage.setItem("home-inventory-dismissed-insights", JSON.stringify(next)); } catch { /* 隐私模式忽略 */ }
+      if (!persistDismissed((value) => localStorage.setItem("home-inventory-dismissed-insights", value), next)) {
+        setDismissStatus("本次忽略仅在当前页面有效；浏览器不允许保存到本机");
+      }
       return next;
     });
   };
@@ -58,7 +62,9 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
   const restoreInsights = () => {
     setDismissStatus("已恢复所有忽略的建议");
     setDismissedKeys([]);
-    try { localStorage.removeItem("home-inventory-dismissed-insights"); } catch { /* 忽略 */ }
+    if (!clearDismissed(() => localStorage.removeItem("home-inventory-dismissed-insights"))) {
+      setDismissStatus("已在当前页面恢复建议，但浏览器不允许更新本机保存状态");
+    }
   };
   const [payload, setPayload] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -130,7 +136,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
       {error && hasLoaded && (
         <div className="mt-3 rounded-2xl p-3" role="alert" style={{ background: "var(--surface-soft)" }}>
           <p className="mb-2 text-sm">{payload ? `更新失败,仍显示上次建议。${error}` : error}</p>
-          <button type="button" onClick={() => void loadInsights()} disabled={loading} className="tap-target inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold disabled:opacity-60" style={{ background: "var(--primary-soft)", color: "var(--primary)" }}>
+          <button type="button" onClick={() => { setDismissStatus(""); void loadInsights(); }} disabled={loading} className="tap-target inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold disabled:opacity-60" style={{ background: "var(--primary-soft)", color: "var(--primary)" }}>
             {loading ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <RotateCcw size={15} aria-hidden="true" />}{loading ? "重试中…" : "重试"}
           </button>
         </div>
