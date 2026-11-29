@@ -10,6 +10,7 @@ import { APP_VERSION } from "@/lib/version";
 import { networkFailureMessage } from "@/lib/network-failure";
 import { isMedicineCategory, MEDICINE_CATEGORIES } from "@/lib/categories";
 import { normalizedPurchaseName } from "@/lib/shopping-list";
+import { IMAGE_COMPRESSION_STEPS, MAX_IMAGE_BYTES, compressionStep } from "@/lib/image-limits";
 
 import { DatePickerPreset } from "@/components/date-picker";
 export const ReadOnlyContext = createContext(false);
@@ -35,18 +36,28 @@ export const emptyDraft: ItemDraft = {
 };
 
 export async function compressImage(file: File): Promise<File> {
-  if (file.size <= 5 * 1024 * 1024 && file.type === "image/gif") return file;
+  // 上限只认 lib/image-limits 那一份(服务端用的是同一个数),别在这里再抄一个 5MB。
+  if (file.size <= MAX_IMAGE_BYTES && file.type === "image/gif") return file;
   const bitmap = await createImageBitmap(file);
-  const maxSide = 1800;
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
-  if (!blob) return file;
-  return new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg", lastModified: Date.now() });
+  let best: File | null = null;
+  try {
+    // 按档位逐次降级:**压完仍超过服务端上限就再降一档**,而不是压一次就交给上传去撞墙。
+    for (let attempt = 0; attempt < IMAGE_COMPRESSION_STEPS.length; attempt += 1) {
+      const { maxSide, quality } = compressionStep(attempt);
+      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (!blob) return best ?? file;
+      best = new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg", lastModified: Date.now() });
+      if (best.size <= MAX_IMAGE_BYTES) return best;
+    }
+    return best ?? file;
+  } finally {
+    bitmap.close();
+  }
 }
 
 export const navItems = [
