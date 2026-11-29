@@ -98,15 +98,16 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
       </div>
 
       {!payload && (
-        <div className="mt-4 space-y-2" aria-hidden>
-          <div className="h-3 w-2/3 rounded-full" style={{ background: "var(--surface-soft)" }} />
-          <div className="h-3 w-full rounded-full" style={{ background: "var(--surface-soft)" }} />
-          <div className="h-3 w-5/6 rounded-full" style={{ background: "var(--surface-soft)" }} />
+        <div className="mt-4 space-y-2" role="status" aria-live="polite" aria-atomic="true">
+          <span className="sr-only">正在分析库存并生成本周建议</span>
+          <div className="h-3 w-2/3 rounded-full" aria-hidden="true" style={{ background: "var(--surface-soft)" }} />
+          <div className="h-3 w-full rounded-full" aria-hidden="true" style={{ background: "var(--surface-soft)" }} />
+          <div className="h-3 w-5/6 rounded-full" aria-hidden="true" style={{ background: "var(--surface-soft)" }} />
         </div>
       )}
 
       {payload && (
-        <>
+        <div role="region" aria-label="本周 AI 建议" aria-live="polite" aria-atomic="false">
           {/* 窄屏竖排:「全部标为已读」与摘要并排时,390px 下摘要只剩 206px,一句话被折成两行;
               桌面仍保持左右两端对齐。 */}
           <div className="mt-3 flex flex-col items-start gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
@@ -164,7 +165,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
               恢复已忽略的 {dismissedKeys.length} 条
             </button>
           )}
-        </>
+        </div>
       )}
     </section>
   );
