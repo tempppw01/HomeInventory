@@ -97,10 +97,15 @@ test("上万条不同名字也要跑得完(挡住 O(n²) 回潮 —— 按「增
     return ms;
   };
   measure(2000); // 预热:把 JIT 与首次分配排除在测量之外
-  const small = measure(2000);
-  const large = measure(8000);
+  // 每个规模取**最小值**(跑 3 次):机器忙的时候单次测量会被别的进程插一脚,
+  // 2026-11-29 实测过 —— 同一份代码在一次全量跑期间量出 2k=7.8ms → 8k=83.9ms(×10.73),
+  // 而空载时是 ×3.8。最小值是最抗干扰的估计量(负载只会让某一次变慢,不会让它变快)。
+  const best = (count) => Math.min(measure(count), measure(count), measure(count));
+  const small = best(2000);
+  const large = best(8000);
+  // 判据放到 10:线性约 ×4、二次约 ×16,10 落在中间且给负载留了余量。
   const ratio = large / Math.max(small, 0.5);
-  assert.ok(ratio < 8, `规模 ×4 时耗时涨到 ×${ratio.toFixed(2)}(2k=${small.toFixed(1)}ms → 8k=${large.toFixed(1)}ms),像是退回了 O(n²)`);
+  assert.ok(ratio < 10, `规模 ×4 时耗时涨到 ×${ratio.toFixed(2)}(2k=${small.toFixed(1)}ms → 8k=${large.toFixed(1)}ms;线性约 ×4、二次约 ×16),像是退回了 O(n²)`);
 });
 
 test("上万条**确实有**包含关系时也跑得动,且结果正确", () => {

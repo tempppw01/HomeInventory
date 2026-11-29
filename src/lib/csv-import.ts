@@ -78,6 +78,22 @@ function toNumber(value: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+/** 剩余量:允许用户写「80%」(导出只有数字,但手填时 % 很自然)。 */
+function toPercent(value: string): number | undefined {
+  const trimmed = value.trim().replace(/[%％]$/, "");
+  return toNumber(trimmed);
+}
+
+/** 这些列「填了就得看懂」:看不懂要报出来并跳过那一行,不能静默当成没填。 */
+const TYPED_COLUMNS: ReadonlyArray<{ key: string; label: string }> = [
+  { key: "quantity", label: "数量" },
+  { key: "minQuantity", label: "最低库存" },
+  { key: "remainingPercent", label: "剩余量" },
+  { key: "price", label: "单价" },
+  { key: "purchaseDate", label: "购入日期" },
+  { key: "expiryDate", label: "到期日期" },
+];
+
 function toDate(value: string): string | undefined {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
@@ -121,6 +137,18 @@ export function csvToItems(text: string, limit = 1000): { items: CsvItemRow[]; i
       break;
     }
     const cells = rows[index];
+    // 列数对不上几乎只有一种原因:某个字段里的逗号没加引号(例如 1,234.50),整行因此往右错位。
+    // 错位后每一列都还是「看起来合理」的值,静默导入就是错数据 —— 报出来并跳过这一行。
+    if (cells.length !== columns.length) {
+      const diff = cells.length - columns.length;
+      issues.push({
+        row: index + 1,
+        error: diff > 0
+          ? `这一行比表头多 ${diff} 列(常见原因:字段里的逗号没加引号,如 1,234.50)`
+          : `这一行比表头少 ${-diff} 列(可能有字段是空的但少了逗号)`,
+      });
+      continue;
+    }
     const record: Record<string, string> = {};
     columns.forEach((key, columnIndex) => {
       if (key) record[key] = (cells[columnIndex] ?? "").trim();
@@ -129,9 +157,25 @@ export function csvToItems(text: string, limit = 1000): { items: CsvItemRow[]; i
     const name = record.name ?? "";
     if (!name) { issues.push({ row: index + 1, error: "缺少名称" }); continue; }
 
+    // 「填了但看不懂」不许静默丢掉:此前 数量=下周 / 到期日期=下个月 会被当成「没填」,
+    // 那一行照样导入、汇总还说「已导入 N 件物品」,而数量/日期根本没进去(2026-11-29 实测)。
+    // 现在逐列检查,看不懂就报出列名与原文并跳过这一行 —— 让用户改完再导,而不是拿到半对的数据。
+    const unreadable = TYPED_COLUMNS.find(({ key }) => {
+      const raw = record[key];
+      if (!raw) return false;
+      const parsed = key === "remainingPercent"
+        ? toPercent(raw)
+        : (key === "purchaseDate" || key === "expiryDate" ? toDate(raw) : toNumber(raw));
+      return parsed === undefined;
+    });
+    if (unreadable) {
+      issues.push({ row: index + 1, error: `「${unreadable.label}」看不懂:${(record[unreadable.key] ?? "").slice(0, 20)}` });
+      continue;
+    }
+
     const quantity = toNumber(record.quantity ?? "");
     const minQuantity = toNumber(record.minQuantity ?? "");
-    const remainingPercent = toNumber(record.remainingPercent ?? "");
+    const remainingPercent = toPercent(record.remainingPercent ?? "");
     const price = toNumber(record.price ?? "");
     const purchaseDate = toDate(record.purchaseDate ?? "");
     const expiryDate = toDate(record.expiryDate ?? "");

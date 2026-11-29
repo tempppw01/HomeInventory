@@ -86,6 +86,38 @@ check("重复恢复不会把任务翻倍(按标题+到期时间去重)", tasksBe
   check("超过 10 MB 的备份能被恢复(此前会以「不是合法 JSON」被拒)", big.status === 200, `status=${big.status} ${text.slice(0, 120)}`);
 }
 
+// ---------- 超过单次上限的部分必须如实回报(每一类,不只是活动记录) ----------
+// 由来:恢复端每一类都有单次上限(`RESTORE_LIMITS`:空间 200 / 物品 2000 / 采购 1000 /
+// 价格记录 5000 / 成员 100 / 任务 500 / 盘点 500 / 活动 2000)。曾经只有**活动记录**会回报
+// 「还有多少条没导」,其余几类直接 slice 掉、响应里 skipped 还是 0 ——
+// 实测提交 2050 条物品只导入 2000 条,响应却像「全都恢复了」(代码注释里记着这次)。
+// 修好之后 `truncated` / `truncatedTotal` / `notImported` 三处都会如实报;但**没有回归**——
+// 这一节用最便宜的一类(成员,上限 100)把这条钉住:造 101 位成员,断言报出「少了 1 位」。
+{
+  const stamp = Date.now().toString(36).slice(-5);
+  const members = Array.from({ length: 101 }, (_, index) => ({ name: `备份上限探针-${stamp}-${index}`, color: "#7c3aed" }));
+  const payload = {
+    version: 2, exportedAt: new Date().toISOString(),
+    items: [], locations: [], shopping: [], priceRecords: [], members, activities: [], tasks: [], audits: [], preferences: [],
+  };
+  const restored = await call("/api/backup/restore", { method: "POST", body: payload });
+  const report = restored.json ?? {};
+  check("(前置)超上限的备份恢复请求成功", restored.status === 200, `status=${restored.status} ${String(restored.text).slice(0, 120)}`);
+  check("超过单次上限的成员数被如实报出来(truncated.members = 1)", Number(report.truncated?.members) === 1, JSON.stringify(report.truncated ?? null));
+  check("truncatedTotal 把各类超限加起来(此处应为 1)", Number(report.truncatedTotal) === 1, `truncatedTotal=${report.truncatedTotal}`);
+  check("notImported 里也有这一类,而不是只在 truncated 里", Number(report.notImported?.members) === 1, JSON.stringify(report.notImported ?? null));
+  check("恢复条数与上限一致(100 位,不是 101)", Number(report.members) === 100, `members=${report.members}`);
+
+  // 收尾:把这 100 位探针成员删掉(成员接口是 DELETE /api/members/:id)
+  const list = await call("/api/members");
+  const rows = Array.isArray(list.json) ? list.json : (list.json?.members ?? []);
+  const mine = rows.filter((row) => String(row.name).startsWith(`备份上限探针-${stamp}-`));
+  for (const row of mine) await call(`/api/members/${row.id}`, { method: "DELETE" });
+  const after = await call("/api/members");
+  const left = (Array.isArray(after.json) ? after.json : (after.json?.members ?? [])).filter((row) => String(row.name).startsWith(`备份上限探针-${stamp}-`));
+  check("探针成员已清理干净", left.length === 0, `剩余 ${left.length} 位(本次造了 ${mine.length} 位)`);
+}
+
 const failed = results.filter((entry) => !entry.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);
 if (failed.length) for (const entry of failed) console.log(`[${entry.name}] ${entry.detail}`);
