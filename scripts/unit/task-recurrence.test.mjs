@@ -31,6 +31,10 @@ test("闰年 2 月也按当月实际天数夹住", () => {
   assert.equal(iso(nextDueDate(new Date("2028-01-31T09:00:00Z"), "MONTHLY")), "2028-02-29");
 });
 
+test("年度重复任务从闰日推进到平年时夹在 2 月最后一天", () => {
+  assert.equal(iso(nextDueDate(new Date("2024-02-29T09:00:00Z"), "YEARLY")), "2025-02-28");
+});
+
 test("一次性与未知周期都不推进", () => {
   const base = new Date("2026-03-10T09:00:00Z");
   assert.equal(iso(nextDueDate(base, "NONE")), "2026-03-10");

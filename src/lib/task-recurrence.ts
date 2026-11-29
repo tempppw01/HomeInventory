@@ -51,7 +51,8 @@ export function nextDueDate(from: Date, recurrence: TaskRecurrence | string): Da
     case "MONTHLY": addMonths(1); break;
     case "QUARTERLY": addMonths(3); break;
     case "HALF_YEARLY": addMonths(6); break;
-    case "YEARLY": next.setFullYear(next.getFullYear() + 1); break;
+    // 用月份夹日逻辑推进 12 个月,让闰日任务在平年落到 2/28 而不是溢出到 3/1。
+    case "YEARLY": addMonths(12); break;
     default: break; // NONE 与未知值:不动
   }
   return next;
