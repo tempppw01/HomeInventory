@@ -107,6 +107,14 @@ test("AiConnectionError 的 name 能被 apiError 认出来(它是 502 分支的�
   assert.equal(error.detail, "连不上 AI 接口(x)");
 });
 
+test("AI 建议按明确物品名绑定,模糊匹配必须唯一", () => {
+  const text = readFileSync("src/app/api/ai/insights/route.ts", "utf8");
+  assert.match(text, /itemName: typeof entry\.itemName === "string"/);
+  assert.match(text, /item\.name === insight\.itemName/);
+  assert.match(text, /const hit = namedHit \?\? \(fuzzyHits\.length === 1 \? fuzzyHits\[0\] : undefined\)/);
+  assert.match(text, /fuzzyHits\.length === 1/);
+});
+
 test("四个会调用上游的 AI 路由都必须有限流(实测 insights 曾漏掉)", () => {
   for (const route of [
     "src/app/api/ai/batch-identify/route.ts",
