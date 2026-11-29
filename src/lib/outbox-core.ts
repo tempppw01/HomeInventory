@@ -19,6 +19,8 @@ export type OutboxOperation = {
   createdAt: number;
   attempts: number;
   lastError: string | null;
+  /** 最近一次尝试的时刻(epoch ms);没试过是 null。退避判定靠它 */
+  lastAttemptAt?: number | null;
   /** 界面上说清「这是什么操作」(例如「消耗 1 件 · 可口可乐」) */
   label: string;
 };
@@ -43,6 +45,7 @@ export function makeOperation(
     createdAt: now,
     attempts: 0,
     lastError: null,
+    lastAttemptAt: null,
     label: input.label,
   };
 }
@@ -68,10 +71,26 @@ export function nextDelayMs(attempts: number): number {
   return Math.min(base * 2 ** capped, 60_000);
 }
 
+/**
+ * 这一条现在到点了吗?
+ *
+ * 由来(2026-11-30 实测代码):`nextDelayMs` 一直只有单测在用 —— 真正发队列的循环是**固定 30 秒**
+ * 试一次,不管这条已经连续失败了多少回。也就是说「指数退避」只是注释里的说法:
+ * 上游持续 500 时,客户端一直每 30 秒重试同一条,`attempts` 记了却没人看。
+ *
+ * 现在按 attempts 算出的退避差决定「到点没有」;没试过的、以及时钟被改动
+ * (lastAttemptAt 落在未来)的一律照常尝试 —— 不能因为一段脏数据把队列永久卡住。
+ */
+export function shouldAttemptNow(operation: OutboxOperation, now = Date.now()): boolean {
+  const last = operation.lastAttemptAt;
+  if (typeof last !== "number" || !Number.isFinite(last)) return true;
+  if (last > now) return true;
+  return now - last >= nextDelayMs(operation.attempts);
+}
+
 /** 待发(还没成功)的条数 —— 徽章上显示的就是它。 */
 export function pendingCount(queue: readonly OutboxOperation[]): number {
-  return queue.length;
-}
+  return queue.length;}
 
 /**
  * 这次失败该不该**记进队列等下次**?

@@ -9,7 +9,7 @@ import { ReadOnlyContext, View, ThemeMode, ItemQuickFilter, compressImage, retur
 import { pathForTarget, pathForView, viewForPath } from "@/components/app/routes";
 import { isCountUnit, isLiquidConsumable } from "@/lib/item-metrics";
 import { pickVisibleItems } from "@/lib/item-visibility";
-import { isRetryable, makeOperation, oldest, shouldQueue, type OutboxOperation } from "@/lib/outbox-core";
+import { isRetryable, makeOperation, oldest, shouldAttemptNow, shouldQueue, type OutboxOperation } from "@/lib/outbox-core";
 import { deleteOperation, listOperations, putOperation } from "@/lib/outbox-idb";
 import { localDateString } from "@/lib/local-date";
 import { parseAutoBackupMarker, serializeAutoBackupMarker, shouldAttemptAutoBackup } from "@/lib/auto-backup-schedule";
@@ -425,20 +425,23 @@ function useAppState() {
    * 可重试的留在队列里等下一次,不可重试的**立刻出队并说清原因**(否则一条 400 会把队列永远卡在第一格)。
    * 每条都带自己的 opId,服务端见过就回上次的结果 —— 重放不会多扣一件。
    */
-  const flushQueue = useCallback(async () => {
+  const flushQueue = useCallback(async (options: { respectBackoff?: boolean } = {}) => {
     const queue = await listOperations().catch(() => [] as OutboxOperation[]);
     if (queue.length === 0) { setPending(0); return; }
     setPending(queue.length);
     let row = oldest(queue);
     while (row) {
+      // 定时重试要按 attempts 退避(1s/2s/4s…上限 60s),否则上游持续 500 时会每 30 秒硬打一次;
+      // 但「刚恢复联网」「用户手动重试」这类事件不排队等(那是明确的重试信号)。
+      if (options.respectBackoff && !shouldAttemptNow(row)) break;
       try {
         await request(row.url, { method: row.method, body: row.body === null ? undefined : JSON.stringify(row.body), headers: { "x-guiwu-op-id": row.opId } });
         await deleteOperation(row.opId);
       } catch (error) {
         const status = typeof (error as { status?: number })?.status === "number" ? (error as { status: number }).status : null;
         if (isRetryable(status)) {
-          // 留在队列里,等 online 事件或下一个周期再试;记下最后一次的错,便于界面说明
-          await putOperation({ ...row, attempts: row.attempts + 1, lastError: error instanceof Error ? error.message : "发送失败" });
+          // 留在队列里,等下一次到点再试;记下次数、时刻与最后一次的错,便于界面说明与退避
+          await putOperation({ ...row, attempts: row.attempts + 1, lastAttemptAt: Date.now(), lastError: error instanceof Error ? error.message : "发送失败" });
           break;
         }
         // 服务端明确拒绝:出队并说清楚,免得它把后面的操作全堵住
@@ -459,7 +462,8 @@ function useAppState() {
     // 而且队列是 I/O,本来也不该卡着首帧。
     const initial = window.setTimeout(() => { void refreshQueue(); }, 0);
     const onOnline = () => { void flushQueue(); };
-    const timer = window.setInterval(() => { void flushQueue(); }, 30_000);
+    // 周期重试要按退避来(见 outbox-core 的 shouldAttemptNow);恢复联网是明确的重试信号,不等。
+    const timer = window.setInterval(() => { void flushQueue({ respectBackoff: true }); }, 30_000);
     window.addEventListener("online", onOnline);
     return () => { window.clearTimeout(initial); window.removeEventListener("online", onOnline); window.clearInterval(timer); };
   }, [flushQueue, refreshQueue]);

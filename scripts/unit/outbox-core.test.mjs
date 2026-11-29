@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { isRetryable, makeOpId, makeOperation, nextDelayMs, oldest, pendingCount, shouldQueue } from "../../src/lib/outbox-core.ts";
+import { isRetryable, makeOpId, makeOperation, nextDelayMs, oldest, pendingCount, shouldAttemptNow, shouldQueue } from "../../src/lib/outbox-core.ts";
 import { normalizeOpId } from "../../src/lib/idempotency.ts";
 
 test("opId 必须能被服务端的 normalizeOpId 收下(否则幂等白做)", () => {
@@ -57,6 +57,25 @@ test("重放按最老的一条先来(先建后改不能乱序)", () => {
   assert.equal(oldest([b, a])?.url, "/a");
   assert.equal(oldest([]), null);
   assert.equal(pendingCount([a, b]), 2);
+});
+
+test("到点判定:按 attempts 退避,脏数据不卡死", () => {
+  // 由来:nextDelayMs 一直只有单测在用,真正发队列的循环是固定 30 秒硬打一次 ——
+  // 「指数退避」只是注释里的说法。现在由 shouldAttemptNow 决定「到点没有」。
+  const base = makeOperation({ method: "POST", url: "/api/x", label: "x" }, 1000, () => 0.5);
+  assert.equal(shouldAttemptNow(base, 2000), true, "没试过 → 立刻可试");
+  const justFailed = { ...base, attempts: 0, lastAttemptAt: 10_000 };
+  assert.equal(shouldAttemptNow(justFailed, 10_500), false, "退避 1s 内不再试");
+  assert.equal(shouldAttemptNow(justFailed, 11_000), true);
+  const many = { ...base, attempts: 3, lastAttemptAt: 10_000 };
+  assert.equal(shouldAttemptNow(many, 17_999), false, "attempts=3 → 等 8s");
+  assert.equal(shouldAttemptNow(many, 18_000), true);
+  const capped = { ...base, attempts: 99, lastAttemptAt: 10_000 };
+  assert.equal(shouldAttemptNow(capped, 69_999), false, "最多等 60s");
+  assert.equal(shouldAttemptNow(capped, 70_000), true);
+  assert.equal(shouldAttemptNow({ ...base, attempts: 5, lastAttemptAt: 999_999 }, 10_000), true, "时钟被改动也不许永久卡住");
+  assert.equal(shouldAttemptNow({ ...base, lastAttemptAt: null }, 10_000), true);
+  assert.equal(shouldAttemptNow({ ...base, lastAttemptAt: Number.NaN }, 10_000), true);
 });
 
 test("只有拿不到响应才收进队列(断网正是这一种)", () => {
