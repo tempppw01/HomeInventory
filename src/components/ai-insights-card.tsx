@@ -123,9 +123,9 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
         </div>
       )}
 
-      {error && !payload && hasLoaded && (
+      {error && hasLoaded && (
         <div className="mt-3 rounded-2xl p-3" role="alert" style={{ background: "var(--surface-soft)" }}>
-          <p className="mb-2 text-sm">{error}</p>
+          <p className="mb-2 text-sm">{payload ? `更新失败,仍显示上次建议。${error}` : error}</p>
           <button type="button" onClick={() => void loadInsights()} disabled={loading} className="tap-target inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold disabled:opacity-60" style={{ background: "var(--primary-soft)", color: "var(--primary)" }}>
             {loading ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <RotateCcw size={15} aria-hidden="true" />}{loading ? "重试中…" : "重试"}
           </button>
