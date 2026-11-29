@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { insightKey, filterDismissed, addDismissed, parseDismissed } from "../../src/lib/insight-dismiss.ts";
+import { insightKey, filterDismissed, addDismissed, parseDismissed, readDismissed } from "../../src/lib/insight-dismiss.ts";
 
 const insight = (patch) => ({ kind: patch.kind ?? "restock", title: patch.title ?? "该补货了", itemId: patch.itemId ?? null });
 
@@ -43,6 +43,12 @@ test("忽略记录去重且保留最近 50 条", () => {
   const next = addDismissed(many, "latest");
   assert.equal(next.length, 50);
   assert.equal(next.at(-1), "latest");
+});
+
+test("本地存储被禁用或抛错时,忽略状态降级为空并允许页面继续运行", () => {
+  assert.deepEqual(readDismissed(() => null), []);
+  assert.deepEqual(readDismissed(() => { throw new Error("存储被浏览器禁用"); }), []);
+  assert.deepEqual(readDismissed(() => '["restock:item-1"]'), ["restock:item-1"]);
 });
 
 test("解析本地记录:坏数据当空数组", () => {

@@ -30,6 +30,17 @@ export function addDismissed(dismissed: readonly string[], key: string): string[
 }
 
 /** 解析本地存的记录:非法内容一律当作空。 */
+/** 读取本地忽略状态:存储不可用(隐私模式/禁用存储)时也按空记录继续运行。 */
+/** 读取本地忽略状态:存储不可用(隐私模式/禁用存储)时也按空记录继续运行。 */
+export function readDismissed(readStorage: () => string | null): string[] {
+  try {
+    return parseDismissed(readStorage());
+  } catch {
+    return [];
+  }
+}
+
+/** 解析本地记录:非法内容一律当作空。 */
 export function parseDismissed(raw: string | null): string[] {
   if (!raw) return [];
   try {

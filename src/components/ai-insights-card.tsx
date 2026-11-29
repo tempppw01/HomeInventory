@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { addDismissed, filterDismissed, insightKey, parseDismissed } from "@/lib/insight-dismiss";
+import { addDismissed, filterDismissed, insightKey, readDismissed } from "@/lib/insight-dismiss";
 import { LoaderCircle, RotateCcw, Sparkles, X } from "lucide-react";
 import { ReadOnlyContext } from "@/components/shared";
 
@@ -34,7 +34,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
   const readOnly = useContext(ReadOnlyContext);
   const canRestock = (insight: { kind?: string }) => insight.kind === "restock" && !readOnly;
   // 被忽略的建议只存在本机:它们本来就是「这台设备上不想再看到」。
-  const [dismissedKeys, setDismissedKeys] = useState<string[]>(() => (typeof window === "undefined" ? [] : parseDismissed(localStorage.getItem("home-inventory-dismissed-insights"))));
+  const [dismissedKeys, setDismissedKeys] = useState<string[]>(() => (typeof window === "undefined" ? [] : readDismissed(() => localStorage.getItem("home-inventory-dismissed-insights"))));
   const [dismissStatus, setDismissStatus] = useState("");
   const dismissInsight = (insight: { kind?: string; title: string; detail?: string; itemId?: string | null }) => {
     setDismissStatus(`已忽略建议：${insight.title}`);
