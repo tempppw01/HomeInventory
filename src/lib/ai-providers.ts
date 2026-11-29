@@ -28,13 +28,20 @@ export function providerById(id: AiProviderId) {
 }
 
 export function providerForBaseUrl(baseUrl: string) {
-  const normalized = baseUrl.toLowerCase();
-  if (normalized.includes("api.openai.com")) return providerById("openai");
-  if (normalized.includes("deepseek.com")) return providerById("deepseek");
-  if (normalized.includes("volces.com") || normalized.includes("volcengine.com")) return providerById("volcengine");
-  if (normalized.includes("dashscope.aliyuncs.com")) return providerById("qwen");
-  if (normalized.includes("generativelanguage.googleapis.com")) return providerById("gemini");
-  if (normalized.includes("api.anthropic.com")) return providerById("anthropic");
+  const normalized = baseUrl.trim().toLowerCase();
+  let hostname = "";
+  try {
+    hostname = new URL(normalized).hostname.toLowerCase();
+  } catch {
+    // 尚未输入完整 URL 时,按自定义接口处理。
+    return customProvider;
+  }
+  if (hostname === "api.openai.com") return providerById("openai");
+  if (hostname === "deepseek.com" || hostname.endsWith(".deepseek.com")) return providerById("deepseek");
+  if (hostname === "volces.com" || hostname.endsWith(".volces.com") || hostname === "volcengine.com" || hostname.endsWith(".volcengine.com")) return providerById("volcengine");
+  if (hostname === "dashscope.aliyuncs.com") return providerById("qwen");
+  if (hostname === "generativelanguage.googleapis.com") return providerById("gemini");
+  if (hostname === "api.anthropic.com") return providerById("anthropic");
   return customProvider;
 }
 
