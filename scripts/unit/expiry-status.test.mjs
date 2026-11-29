@@ -6,6 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   EXPIRING_SOON_DAYS,
@@ -90,6 +91,18 @@ test("expiryStatusFor:窗口由调用方给 —— 同一个日期,窗口不同�
   assert.equal(expiryStatusFor(target, now, 7).expiring, false, "设成提前 7 天:20 天后不该算临期");
   assert.equal(expiryStatusFor(target, now, 14).expiring, false, "设成提前 14 天:也还不到");
   assert.equal(expiryStatusFor(target, now, 30).expiring, true, "只有窗口 ≥20 天才算临期");
+});
+
+test("天数算法只有一份:界面层不再自己算一遍", () => {
+  // 由来(2026-11-30 实测代码):components/shared.tsx 里另有一份 expiryDays,
+  // 自己算「本地零点相减 / 86400000」;expiry-status 的注释里只能写着「与它保持一致」——
+  // 靠人去保持一致,迟早走散。现在界面层直接调 daysUntilLocalDay。
+  const shared = readFileSync(new URL("../../src/components/shared.tsx", import.meta.url), "utf8");
+  assert.match(shared, /import \{ EXPIRING_SOON_DAYS, daysUntilLocalDay \} from "@\/lib\/expiry-status"/);
+  // 两个入口都交给唯一那份算法(月偏移 monthOffsetDays 是另一件事,不在此列)
+  assert.match(shared, /daysUntilLocalDay\(item\.expiryDate!, now\)/);
+  assert.match(shared, /daysUntilLocalDay\(target, now\)/);
+  assert.doesNotMatch(shared, /localDayTimestamp/, "那份重复的本地零点工具已删除");
 });
 
 test("expiryStatusFor:没有有效期 / 非法日期返回 null", () => {

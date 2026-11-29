@@ -344,7 +344,12 @@ console.log("已清理");
   // toast 会自动消失(无操作按钮时 2600ms),所以要在页面里**轮询抓住**它,
   // 不能在固定 wait 之后再看 —— 第一版等 3500ms,抓到的是空的。
   const waitForToast = () => probe.evaluate(async () => {
-    const pick = () => [...document.querySelectorAll('[role="status"]')].map((node) => (node.textContent || "").trim()).filter(Boolean).join(" | ");
+    // 只认 toast 自己:`role="status"` 是共享的(AI 建议卡片、离线横幅、同步横幅都用它),
+    // 全量 join 会把「正在分析库存并生成本周建议」当成 toast —— 实测因此红过一次。
+    const pick = () => {
+      const toast = document.querySelector("[data-toast]");
+      return toast ? (toast.textContent || "").trim() : "";
+    };
     const started = Date.now();
     while (Date.now() - started < 8000) {
       const text = pick();

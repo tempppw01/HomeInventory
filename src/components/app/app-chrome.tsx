@@ -141,7 +141,7 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
         <AnimatePresence mode="wait">
           <motion.div key={view} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: .22 }}>
             {children}
-            {pending > 0 && <div className="mb-4 rounded-2xl px-3 py-2 text-sm font-bold" style={{ background: "var(--surface-soft)", color: "var(--muted)" }} role="status">{pendingBannerText(pending, { offline, lastError: pendingError })}</div>}
+            {pending > 0 && <div data-sync-banner="1" className="mb-4 rounded-2xl px-3 py-2 text-sm font-bold" style={{ background: "var(--surface-soft)", color: "var(--muted)" }} role="status">{pendingBannerText(pending, { offline, lastError: pendingError })}</div>}
             {offline && <OfflineBanner lastSyncedAt={lastSyncedAt} now={now} />}
             {readOnly && <div className="mb-4 rounded-2xl px-3 py-2 text-xs font-bold" style={{ background: "var(--surface-soft)", color: "var(--muted)" }}>只读账号:可以查看和搜索,不能新增或修改数据。</div>}
             {loading ? <LoadingView /> : !data ? (
@@ -188,7 +188,7 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
       {chatOpen && <AiChat onClose={() => { setChatOpen(false); setChatSeed(null); }} aiAvailable={aiAvailable} canConfigureAi={!readOnly && role === "ADMIN"} onConfigureAi={() => { setChatOpen(false); setChatSeed(null); openView("settings"); }} seed={chatSeed} items={(data?.items ?? []).map((item) => ({ id: item.id, name: item.name }))} onOpenItem={(id) => { const target = data?.items.find((item) => item.id === id); if (!target) return; setChatOpen(false); openDetail(target); }} />}
       {printItems && <PrintStudio items={printItems} onClose={() => setPrintItems(null)} />}
       {showWelcome && !loadError && <WelcomeModal hasDemoData={data?.items.some((item) => item.itemCode?.startsWith("INV-DEMO-")) ?? false} onClose={() => dismissWelcome()} onAction={(action) => dismissWelcome(action)} />}
-      <AnimatePresence>{toast && <motion.div initial={{ opacity: 0, y: 20, x: "-50%" }} animate={{ opacity: 1, y: 0, x: "-50%" }} exit={{ opacity: 0, y: 12, x: "-50%" }} role="status" aria-live="polite" className="fixed bottom-24 left-1/2 z-[70] flex max-w-[calc(100vw-32px)] items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-white shadow-2xl md:bottom-8" style={{ background: "#24242d" }}><span className="min-w-0">{toast}</span>{toastAction && <button type="button" onClick={() => void toastAction.onClick()} className="shrink-0 rounded-lg px-2 py-1 text-xs font-black" style={{ background: "rgba(255,255,255,.16)" }}>{toastAction.label}</button>}</motion.div>}</AnimatePresence>
+      <AnimatePresence>{toast && <motion.div data-toast="1" initial={{ opacity: 0, y: 20, x: "-50%" }} animate={{ opacity: 1, y: 0, x: "-50%" }} exit={{ opacity: 0, y: 12, x: "-50%" }} role="status" aria-live="polite" className="fixed bottom-24 left-1/2 z-[70] flex max-w-[calc(100vw-32px)] items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-white shadow-2xl md:bottom-8" style={{ background: "#24242d" }}><span className="min-w-0">{toast}</span>{toastAction && <button type="button" onClick={() => void toastAction.onClick()} className="shrink-0 rounded-lg px-2 py-1 text-xs font-black" style={{ background: "rgba(255,255,255,.16)" }}>{toastAction.label}</button>}</motion.div>}</AnimatePresence>
     </div>
   );
 }

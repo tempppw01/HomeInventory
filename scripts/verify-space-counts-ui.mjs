@@ -408,7 +408,13 @@ try {
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = null; }
     return {
-      toast: [...document.querySelectorAll('[role="status"]')].map((node) => (node.textContent || "").trim()).join(" | "),
+      // 优先只认 toast:`role="status"` 是共享的(AI 建议卡片、同步横幅、离线横幅都用它),
+      // 全量 join 可能把「正在分析库存…」当成反馈。
+      toast: (() => {
+        const toast = document.querySelector("[data-toast]");
+        if (toast) return (toast.textContent || "").trim();
+        return [...document.querySelectorAll('[role="status"]')].map((node) => (node.textContent || "").trim()).join(" | ");
+      })(),
       names: (body?.locations ?? []).map((row) => String(row.name)),
     };
   });

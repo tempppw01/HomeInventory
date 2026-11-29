@@ -5,7 +5,7 @@ import type { LucideIcon } from "lucide-react";
 import { createContext } from "react";
 import type { Item, ItemType, Location } from "@/types";
 import { usageDays } from "@/lib/item-metrics";
-import { EXPIRING_SOON_DAYS } from "@/lib/expiry-status";
+import { EXPIRING_SOON_DAYS, daysUntilLocalDay } from "@/lib/expiry-status";
 import { APP_VERSION } from "@/lib/version";
 import { networkFailureMessage } from "@/lib/network-failure";
 import { isMedicineCategory, MEDICINE_CATEGORIES } from "@/lib/categories";
@@ -203,13 +203,16 @@ export function findCommonItemTemplate(name: string) {
   return commonItemTemplates.find((template) => template.keywords.some((keyword) => normalized.includes(keyword))) ?? null;
 }
 
-export function localDayTimestamp(value: Date | string) {
-  const date = new Date(value);
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-}
-
+/** 到期日那一行的文案。天数来自 lib/expiry-status 的唯一一份算法(见 expiryDays)。 */
+/**
+ * 还剩几天到期 —— 交给 lib/expiry-status 的**唯一一份**自然日算法。
+ *
+ * 这里原本自己算一遍(`(本地零点 - 本地零点) / 86400000`),与 daysUntilLocalDay
+ * 一字不差地并存:expiry-status 的注释里甚至写着「应用里其它地方(shared.tsx 的 expiryDays)
+ * 用的就是这个口径,这里保持一致」—— 靠人去保持一致,迟早会走散。
+ */
 export function expiryDays(item: Item, now = Date.now()) {
-  return Math.round((localDayTimestamp(item.expiryDate!) - localDayTimestamp(new Date(now))) / 86400000);
+  return daysUntilLocalDay(item.expiryDate!, now);
 }
 
 export function expiryDateLabel(item: Item, now = Date.now()) {
@@ -229,7 +232,7 @@ export function expiryAdvice(item: Item) {
 
 export function expiryGroupLabel(date: string, now = Date.now()) {
   const target = new Date(date);
-  const days = Math.round((localDayTimestamp(target) - localDayTimestamp(new Date(now))) / 86400000);
+  const days = daysUntilLocalDay(target, now);
   if (days < 0) return "已经过期";
   if (days === 0) return "今天";
   if (days === 1) return "明天";
