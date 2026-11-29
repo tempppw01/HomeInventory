@@ -109,6 +109,8 @@ function useAppState() {
   const [offline, setOffline] = useState(false);
   /** 待同步的离线操作条数(徽章上显示的就是它)。 */
   const [pending, setPending] = useState(0);
+  // 队列里最老那条的最后一次错误 —— 横幅据此说明「为什么还没发出去」(见 pendingBannerText)
+  const [pendingError, setPendingError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const pendingLoad = useRef<Promise<void> | null>(null);
 
@@ -415,6 +417,7 @@ function useAppState() {
   const refreshQueue = useCallback(async () => {
     const rows = await listOperations().catch(() => [] as OutboxOperation[]);
     setPending(rows.length);
+    setPendingError(oldest(rows)?.lastError ?? null);
   }, []);
 
   /**
@@ -453,8 +456,9 @@ function useAppState() {
       row = oldest(rest);
     }
     setPending((await listOperations().catch(() => [] as OutboxOperation[])).length);
+    await refreshQueue();
     await refresh();
-  }, [refresh]);
+  }, [refresh, refreshQueue]);
 
   // 进入页面、恢复联网、以及每 30 秒各试一次(离线时这些尝试都会安静地留在队列里)
   useEffect(() => {
@@ -678,7 +682,7 @@ function useAppState() {
     qrItem, setQrItem, aiItem, setAiItem, printItems, setPrintItems,
     chatOpen, setChatOpen, chatSeed, setChatSeed, openChatWith, showWelcome, dismissWelcome,
     toast, toastAction, setToast,
-    openEdit, openDetail, uploadItemImage, duplicateItem, copyText, removeShopping, consume, pending,
+    openEdit, openDetail, uploadItemImage, duplicateItem, copyText, removeShopping, consume, pending, pendingError,
     updateRemaining, removeItem, mergeItems, pauseRestock, addRestockSuggestion, addItem, addShoppingItem, toggleShopping, toggleFavoriteShopping,
     toggleTask, deleteTask,
   };

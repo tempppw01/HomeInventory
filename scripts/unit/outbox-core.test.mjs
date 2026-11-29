@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { isRetryable, makeOpId, makeOperation, nextDelayMs, oldest, pendingCount, shouldAttemptNow, shouldQueue } from "../../src/lib/outbox-core.ts";
+import { isRetryable, makeOpId, makeOperation, nextDelayMs, oldest, pendingBannerText, pendingCount, shouldAttemptNow, shouldQueue } from "../../src/lib/outbox-core.ts";
 import { normalizeOpId } from "../../src/lib/idempotency.ts";
 
 test("opId 必须能被服务端的 normalizeOpId 收下(否则幂等白做)", () => {
@@ -76,6 +76,15 @@ test("到点判定:按 attempts 退避,脏数据不卡死", () => {
   assert.equal(shouldAttemptNow({ ...base, attempts: 5, lastAttemptAt: 999_999 }, 10_000), true, "时钟被改动也不许永久卡住");
   assert.equal(shouldAttemptNow({ ...base, lastAttemptAt: null }, 10_000), true);
   assert.equal(shouldAttemptNow({ ...base, lastAttemptAt: Number.NaN }, 10_000), true);
+});
+
+test("横幅文案:离线才说「联网后会发」,在线且有错就说清原因", () => {
+  // 由来:横幅一直写「联网后会自动发送」—— 已经联网、只是服务端 500 时,这句话是错的,
+  // 用户会以为是网络问题、反复断开重连。队列里本来就记着最后一次的失败原因。
+  assert.equal(pendingBannerText(3, { offline: true, lastError: "服务器开小差了" }), "有 3 条改动还没同步 · 联网后会自动发送");
+  assert.equal(pendingBannerText(3, { offline: false, lastError: "服务器开小差了" }), "有 3 条改动还没同步:上次没发出去(服务器开小差了)· 会按退避自动重试");
+  assert.equal(pendingBannerText(3, { offline: false, lastError: null }), "有 3 条改动还没同步 · 正在自动重试");
+  assert.equal(pendingBannerText(1, { offline: false, lastError: "   " }), "有 1 条改动还没同步 · 正在自动重试", "空白错误不算原因");
 });
 
 test("只有拿不到响应才收进队列(断网正是这一种)", () => {

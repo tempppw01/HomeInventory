@@ -93,6 +93,24 @@ export function pendingCount(queue: readonly OutboxOperation[]): number {
   return queue.length;}
 
 /**
+ * 横幅上那句「还没同步」该怎么说。
+ *
+ * 由来(2026-11-30 实测代码):横幅一直写「有 N 条改动还没同步 · 联网后会自动发送」,
+ * 而这句在**已经联网、但服务端一直 500** 时是错的:用户明明连着网,却被告知「联网后就会发」,
+ * 于是只会反复断开重连 Wi-Fi。队列里其实记着最后一次的失败原因,把它说出来就行。
+ *
+ * @param offline 浏览器报告离线(此时「联网后会自动发送」才是准确的说法)
+ * @param lastError 队列里最老那条的最后一次错误(没有就给 null)
+ */
+export function pendingBannerText(pending: number, options: { offline: boolean; lastError?: string | null }): string {
+  const base = `有 ${pending} 条改动还没同步`;
+  const reason = options.lastError?.trim();
+  if (options.offline) return `${base} · 联网后会自动发送`;
+  if (reason) return `${base}:上次没发出去(${reason})· 会按退避自动重试`;
+  return `${base} · 正在自动重试`;
+}
+
+/**
  * 这次失败该不该**记进队列等下次**?
  *
  * 只有"根本没拿到响应"(`status === null`:断网、连接被掐)才记。
