@@ -122,6 +122,29 @@ test("按事件跨度学习日均消耗", () => {
   assert.ok(rate > 0.8 && rate < 1.3, );
 });
 
+test("now 之后的未来事件不计入,避免预测消耗速度被虚高", () => {
+  const now = Date.now();
+  const day = 86400000;
+  const events = [
+    { at: now - 10 * day, units: 10 },
+    { at: now - 5 * day, units: 5 },
+    { at: now + day, units: 1000 },
+  ];
+  assert.equal(learnConsumeRate(events, now), 1.5);
+});
+
+test("无效时间或非有限用量不会污染消耗速度", () => {
+  const now = Date.now();
+  const day = 86400000;
+  const events = [
+    { at: now - 10 * day, units: 10 },
+    { at: now - 5 * day, units: 5 },
+    { at: Number.NaN, units: 999 },
+    { at: now - day, units: Number.POSITIVE_INFINITY },
+  ];
+  assert.equal(learnConsumeRate(events, now), 1.5);
+});
+
 test("窗口外的旧事件不计入", () => {
   const now = Date.now();
   const day = 86400000;

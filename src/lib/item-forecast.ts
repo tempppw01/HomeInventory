@@ -32,7 +32,11 @@ export type ForecastInput = {
 export function learnConsumeRate(events: ReadonlyArray<{ at: number; units: number }>, now = Date.now(), windowDays = 30) {
   if (events.length < 2) return null;
   const windowStart = now - windowDays * 86400000;
-  const recent = events.filter((event) => event.at >= windowStart && event.units > 0);
+  // 只学习截至 now 已发生的有效事件;将未来时间戳纳入总量会把预测消耗速度虚高。
+  const recent = events.filter((event) =>
+    Number.isFinite(event.at) && event.at >= windowStart && event.at <= now &&
+    Number.isFinite(event.units) && event.units > 0,
+  );
   if (recent.length < 2) return null;
   const total = recent.reduce((sum, event) => sum + event.units, 0);
   const oldest = Math.min(...recent.map((event) => event.at));
