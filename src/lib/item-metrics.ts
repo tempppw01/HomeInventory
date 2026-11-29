@@ -1,5 +1,6 @@
 import { isRestockPaused } from "@/lib/low-stock";
 import { LIQUID_LOW_PERCENT, MIN_CONSUME_RATE } from "@/lib/restock-limits";
+import { isLiquidConsumable } from "@/lib/liquid";
 type ItemMetricsInput = {
   type: "DURABLE" | "CONSUMABLE";
   name: string;
@@ -36,11 +37,8 @@ export function dailyUsageCost(item: Pick<ItemMetricsInput, "type" | "price" | "
   return days ? { days, cost: item.price / days } : null;
 }
 
-export function isLiquidConsumable(item: Pick<ItemMetricsInput, "type" | "name" | "category" | "unit">) {
-  if (item.type !== "CONSUMABLE") return false;
-  if (["饮品", "清洁"].includes(item.category) || ["瓶", "L", "ml"].includes(item.unit)) return true;
-  return /水|奶|饮料|酒|油|液|露|乳|汁|酱|洗发|沐浴/.test(item.name);
-}
+/** 液体判定只有一份,在 lib/liquid 里(item-forecast 也引它,不再各写一遍)。 */
+export { isLiquidConsumable } from "@/lib/liquid";
 
 /**
  * 扫码页只会做一件事:把数量减 1。所以只有「能按件消耗的消耗品」才该走它。

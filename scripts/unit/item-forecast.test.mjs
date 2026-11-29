@@ -125,6 +125,19 @@ test("「算不算有节奏」那条线只有一份,且按单位定义", () => {
   assert.match(limits, /export const MIN_CONSUME_RATE = 1 \/ CONSUME_RATE_WINDOW_DAYS/);
 });
 
+test("液体判定只有一份:预测模块不再自带副本", () => {
+  // 两份一字不差的液体判定(这里一份、item-metrics 一份)是漂移的温床:
+  // 改一处漏一处,同一件东西就会「补货预测按整瓶估、低库存按余量判」。
+  const forecast = readFileSync(new URL("../../src/lib/item-forecast.ts", import.meta.url), "utf8");
+  assert.match(forecast, /from "@\/lib\/liquid"/);
+  assert.doesNotMatch(forecast, /饮品/, "不该再内联一份分类白名单");
+  assert.doesNotMatch(forecast, /洗发\|沐浴/, "不该再内联一份名称正则");
+  const metrics = readFileSync(new URL("../../src/lib/item-metrics.ts", import.meta.url), "utf8");
+  assert.match(metrics, /export \{ isLiquidConsumable \} from "@\/lib\/liquid"/);
+  const liquid = readFileSync(new URL("../../src/lib/liquid.ts", import.meta.url), "utf8");
+  assert.equal((liquid.match(/export function isLiquidConsumable/g) ?? []).length, 1);
+});
+
 test("空名单不报错", () => {
   assert.deepEqual(duplicateGroups([]), []);
   assert.deepEqual(restockForecast([]), []);

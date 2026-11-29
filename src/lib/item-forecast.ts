@@ -3,17 +3,12 @@
 // 两件事:
 // 1. 补货预测:按「近期消耗速度」估算还能用几天,把「7 天内会用完」的物品挑出来;
 // 2. 重复物品建议:把名字高度相似的物品归组,提示可以合并(避免同一件东西录了两遍)。
-// 与 src/lib/item-metrics.ts 的 isLiquidConsumable 保持同一套规则;这里内联一份,
-// 是为了让本模块的**液体判定**不依赖别的模块。
-// 「算不算有节奏」那条线(MIN_CONSUME_RATE)从 restock-limits 取 —— 它必须与
-// 服务端写 consumeRate 的口径同一份,不能各写一个数。
+// 与 src/lib/item-metrics.ts 共用的两条判定都从**零依赖**的小模块取:
+// 「什么算液体」(lib/liquid)与「算不算有节奏」(restock-limits 的 MIN_CONSUME_RATE)。
+// 液体判定此前在这里内联了一份、item-metrics 里还有一份 —— 两份一字不差,
+// 但改一处漏一处就会出现「补货预测按整瓶估、低库存按余量判」这种同一件东西两种结论。
+import { isLiquidConsumable } from "@/lib/liquid";
 import { MIN_CONSUME_RATE } from "@/lib/restock-limits";
-function isLiquidConsumable(item: { type: string; name: string; category: string; unit: string }) {
-  if (item.type !== "CONSUMABLE") return false;
-  if (["饮品", "清洁"].includes(item.category) || ["瓶", "L", "ml"].includes(item.unit)) return true;
-  return /水|奶|饮料|酒|油|液|露|乳|汁|酱|洗发|沐浴/.test(item.name);
-}
-
 export type ForecastInput = {
   id: string;
   name: string;
