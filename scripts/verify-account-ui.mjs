@@ -1,10 +1,22 @@
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
+import { dismissBlockingDialogs } from "./lib/probe-auth.mjs";
 
 const BASE = process.env.BASE_URL || "http://localhost:3001";
 const PASSWORD = process.env.ADMIN_PASSWORD;
+// 账号名可覆盖:这个套件原来写死 `admin`,而实例的管理员未必叫这个名字 ——
+// 与其它套件统一走 PROBE_USER,免得「明明有账号却总在登录页打转」。
+const USER = process.env.PROBE_USER || "admin";
 const OUT = "output/playwright";
 await mkdir(OUT, { recursive: true });
+
+// 缺凭据时说清楚要设哪个变量。此前直接把它喂给 page.fill(undefined),
+// 报的是一句 Playwright 内部错误("expected string, got undefined"),看不出该补什么。
+if (!PASSWORD) {
+  console.error("缺少管理员密码:请设 ADMIN_PASSWORD(这个套件需要管理员账号),例如:");
+  console.error("  PROBE_USER=bgs ADMIN_PASSWORD=... BASE_URL=http://127.0.0.1:3001 node scripts/verify-account-ui.mjs");
+  process.exit(2);
+}
 
 const browser = await chromium.launch({
   executablePath: `${process.env.LOCALAPPDATA}\\ms-playwright\\chromium-1248\\chrome-win64\\chrome.exe`,
@@ -21,20 +33,15 @@ const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 
-const dismissWelcome = async (target) => {
-  const skip = target.locator('button[aria-label="暂时跳过欢迎引导"]');
-  if (await skip.count()) {
-    await skip.first().click();
-    await target.waitForTimeout(600);
-  }
-};
-
 await page.goto(BASE, { waitUntil: "domcontentloaded" });
-await page.fill("#auth-username", "admin");
+await page.fill("#auth-username", USER);
 await page.fill("#auth-password", PASSWORD);
 await page.click('button[type="submit"]');
 await page.waitForTimeout(2500);
-await dismissWelcome(page);
+// 动手之前把所有会自动弹的浮层关掉:欢迎引导**和提醒中心**(库里有到期物品时每天自动弹一次)。
+// 这个套件原先只关欢迎引导,于是在有提醒的实例上,后面的点击会被遮罩挡住
+// (实测报的是 Playwright 的「intercepts pointer events」,看不出是哪个弹层)。
+await dismissBlockingDialogs(page);
 
 // Navigate to settings and open the account section.
 // 侧栏导航已从 <button> 改成路由 <Link>,选择器不再限定 button。
@@ -46,6 +53,22 @@ await page.screenshot({ path: `${OUT}/account-settings-open.png`, fullPage: fals
 
 const hasDetails = await page.locator("summary:has-text('账号与家庭成员')").count();
 record("account-panel", { opened: hasDetails > 0, errors: [...errors] });
+
+
+// 清场:上一次跑留下的同名账号会让「创建账号」失败(接口回「用户名已存在」),
+// 然后等复制按钮等到超时。这里先用管理员身份删掉它,让套件可以反复跑。
+{
+  const list = await page.evaluate(async () => {
+    const response = await fetch("/api/auth/users");
+    return response.ok ? response.json() : null;
+  });
+  const users = Array.isArray(list) ? list : (list?.users ?? []);
+  const stale = users.find((user) => user.username === "xiaoming");
+  if (stale) {
+    await page.evaluate(async (id) => { await fetch(`/api/auth/users/${id}`, { method: "DELETE" }); }, stale.id);
+    console.log("已清除上次留下的账号 xiaoming");
+  }
+}
 
 // --- Create a member account ---
 await page.fill("#new-username", "xiaoming");
@@ -102,11 +125,35 @@ await memberPage.fill("#auth-username", "xiaoming");
 await memberPage.fill("#auth-password", "BrandNewPass9!");
 await memberPage.click('button[type="submit"]');
 await memberPage.waitForTimeout(2500);
-await dismissWelcome(memberPage);
+await dismissBlockingDialogs(memberPage);
 const memberLoggedIn = (await memberPage.locator("#auth-username").count()) === 0;
 const memberError = await memberPage.locator("#auth-error").textContent().catch(() => null);
 await memberPage.screenshot({ path: `${OUT}/account-member-login.png` });
 record("member-login", { loggedIn: memberLoggedIn, error: memberError });
+
+// 收尾:删掉这次创建的账号(用管理员身份),保证「跑完不留下任何东西」、下次还能再跑。
+{
+  await page.evaluate(async () => { await fetch("/api/auth/logout", { method: "POST" }); });
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(1200);
+  if (await page.locator("#auth-username").count()) {
+    await page.fill("#auth-username", USER);
+    await page.fill("#auth-password", PASSWORD);
+    await page.click('button[type="submit"]');
+    await page.waitForTimeout(2000);
+  }
+  const removed = await page.evaluate(async (name) => {
+    const response = await fetch("/api/auth/users");
+    if (!response.ok) return null;
+    const body = await response.json();
+    const users = Array.isArray(body) ? body : (body?.users ?? []);
+    const target = users.find((user) => user.username === name);
+    if (!target) return 0;
+    const del = await fetch(`/api/auth/users/${target.id}`, { method: "DELETE" });
+    return del.ok ? 1 : null;
+  }, "xiaoming");
+  record("cleanup", { removedProbeAccount: removed });
+}
 await memberContext.close();
 
 await context.close();
