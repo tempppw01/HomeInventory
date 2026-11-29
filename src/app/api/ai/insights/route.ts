@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/account-auth";
 import { aiFetch, chatCompletionsUrl, getAiConfig } from "@/lib/ai";
 import { rateLimit } from "@/lib/rate-limit";
 import { restockForecast } from "@/lib/item-forecast";
+import { matchInsightItem } from "@/lib/insight-item-match";
 import { EXPIRING_URGENT_DAYS, isExpiringSoonDays, daysUntilLocalDay } from "@/lib/expiry-status";
 
 /**
@@ -52,12 +53,7 @@ function parseInsights(raw: string): { headline: string; insights: Insight[] } |
     const insights = Array.isArray(parsed.insights)
       ? parsed.insights
           .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
-          .map((entry) => ({
-            title: String(entry.title ?? "").slice(0, 40),
-            detail: String(entry.detail ?? "").slice(0, 120),
-            action: entry.action ? String(entry.action).slice(0, 20) : undefined,
-            itemName: typeof entry.itemName === "string" ? entry.itemName.slice(0, 100) : undefined,
-          }))
+          .map((entry) => ({ title: String(entry.title ?? "").slice(0, 40), detail: String(entry.detail ?? "").slice(0, 120), action: entry.action ? String(entry.action).slice(0, 20) : undefined }))
           .filter((entry) => entry.title && entry.detail)
           .slice(0, 3)
       : [];
@@ -134,7 +130,7 @@ export async function GET(request: Request) {
       "1. 只讲这家人现在能立刻做的事,具体到物品名;",
       "2. 每条一句话,不要太长,语气像家人提醒,不要用「建议您」「请务必」这种客套话;",
       "3. 不要编造数据里没有的物品;没有可说的就少说几条。",
-      '只输出 JSON:{"headline":"一句话总结","insights":[{"title":"不超过 8 字","detail":"不超过 40 字","action":"一个短语","itemName":"对应数据中的物品名；没对应物品时省略此字段"}]}',
+      '只输出 JSON:{"headline":"一句话总结","insights":[{"title":"不超过 8 字","detail":"不超过 40 字","action":"一个短语"}]}',
       `数据:${JSON.stringify(snapshot)}`,
     ].join("\n");
 
@@ -159,15 +155,10 @@ export async function GET(request: Request) {
     if (!parsedInsight) return NextResponse.json({ error: "AI 没给出可用建议,稍后再试" }, { status: 502 });
 
     // 把每条建议绑到具体物品上,并按库存状态给出可执行动作。
-    // 名称匹配用「包含」+ 取最长,避免「奶」把「巴氏鲜奶」和「酸奶」都匹配掉。
-    const byName = [...items].sort((left, right) => right.name.length - left.name.length);
+    // 只有建议文案唯一包含一件物品的完整名称时才绑定,避免同名重叠或泛词造成误操作。
     const forecastIds = new Set(forecast.map((row) => row.id));
     const bound = parsedInsight.insights.map((insight) => {
-      // 优先使用明确的 itemName 字段按精确名称绑定,避免模型把「奶」这类泛词写进细节后误绑到另一件物品。
-      const namedHit = insight.itemName ? byName.find((item) => item.name === insight.itemName) : undefined;
-      const haystack = `${insight.title}${insight.detail}`;
-      const fuzzyHits = byName.filter((item) => haystack.includes(item.name));
-      const hit = namedHit ?? (fuzzyHits.length === 1 ? fuzzyHits[0] : undefined);
+      const hit = matchInsightItem(insight.title, insight.detail, items);
       if (!hit) return insight;
       const canRestock = hit.type === "CONSUMABLE";
       const urgent = forecastIds.has(hit.id) || (hit.minQuantity > 0 && hit.quantity <= hit.minQuantity);

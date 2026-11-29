@@ -7,8 +7,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-
 import { providerErrorDetail, providerFailure, isConnectionFailure, connectionFailureMessage, AiConnectionError } from "../../src/lib/ai-error.ts";
+import { matchInsightItem } from "../../src/lib/insight-item-match.ts";
 
 // 实测抓到的原文(deepseek 渠道拒绝远程图片链接时的 400 响应)
 const imageUrlRejected = JSON.stringify({
@@ -107,12 +107,16 @@ test("AiConnectionError 的 name 能被 apiError 认出来(它是 502 分支的�
   assert.equal(error.detail, "连不上 AI 接口(x)");
 });
 
-test("AI 建议按明确物品名绑定,模糊匹配必须唯一", () => {
-  const text = readFileSync("src/app/api/ai/insights/route.ts", "utf8");
-  assert.match(text, /itemName: typeof entry\.itemName === "string"/);
-  assert.match(text, /item\.name === insight\.itemName/);
-  assert.match(text, /const hit = namedHit \?\? \(fuzzyHits\.length === 1 \? fuzzyHits\[0\] : undefined\)/);
-  assert.match(text, /fuzzyHits\.length === 1/);
+test("AI 建议只有唯一匹配到物品名时才绑定,避免相似物品误执行", () => {
+  const items = [{ name: "巴氏鲜奶", id: "milk" }, { name: "酸奶", id: "yogurt" }];
+  assert.equal(matchInsightItem("牛奶快喝完", "巴氏鲜奶还有 1 瓶。", items)?.id, "milk");
+  assert.equal(matchInsightItem("乳品", "奶快喝完了", items), undefined, "只提到泛词,不得猜是哪一种");
+  assert.equal(matchInsightItem("巴氏鲜奶和酸奶", "都快喝完了", items), undefined, "文案同时提到两件物品,不能只挑最长名称");
+  assert.equal(matchInsightItem("补货", "", [{ name: "", id: "empty" }]), undefined, "空名称不应匹配所有文案");
+  assert.match(matchInsightItem.toString(), /matches.length === 1/);
+  const route = readFileSync("src/app/api/ai/insights/route.ts", "utf8");
+  assert.match(route, /import \{ matchInsightItem \}/);
+  assert.match(route, /matchInsightItem\(insight\.title, insight\.detail, items\)/);
 });
 
 test("四个会调用上游的 AI 路由都必须有限流(实测 insights 曾漏掉)", () => {
