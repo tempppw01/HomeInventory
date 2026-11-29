@@ -179,7 +179,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
             )}
           </span>)}
         {!isViewer && <div className="ml-auto flex gap-2">
-          <input className="input h-11 min-h-11 w-28 py-1 text-xs" aria-label="成员名称" value={name} onChange={(e) => setName(e.target.value)} placeholder="成员名称" />
+          <input className="input h-11 min-h-11 w-28 py-1 text-xs" aria-label="成员名称" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} placeholder="成员名称" />
           <button type="button" onClick={addMember} aria-label="添加成员" title="添加成员" className="btn-ghost grid size-11 min-h-11 place-items-center p-0"><UserPlus size={14} /></button>
         </div>}
       </div>}

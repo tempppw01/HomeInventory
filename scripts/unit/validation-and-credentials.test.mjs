@@ -453,4 +453,15 @@ test("输入框的上限与服务端一致 —— 不让用户白填一场再被
     assert.match(source, /maxLength=\{80\}/, `${file} 的名称/标题输入框应限 80 字`);
     assert.match(source, /maxLength=\{500\}/, `${file} 的备注输入框应限 500 字`);
   }
+
+  // 同一类漏掉的还有三处:添加采购项的名称(80)、成员名称(30)、批量识别草稿里的四个可编辑字段
+  // (名称 80 / 分类 40 / 单位 12 / 备注 500)。批量识别那些值来自 AI,更容易撞上限。
+  const shoppingModal = readFileSync("src/components/views/modals.tsx", "utf8");
+  const dataTools = readFileSync("src/components/data-tools.tsx", "utf8");
+  const batchDrafts = readFileSync("src/components/batch-ai-import.tsx", "utf8");
+  assert.match(shoppingModal, /maxLength=\{80\}/, "添加采购项的名称应限 80 字");
+  assert.match(dataTools, /maxLength=\{30\}/, "成员名称应限 30 字");
+  for (const cap of [80, 40, 12, 500]) {
+    assert.match(batchDrafts, new RegExp(`maxLength=\\{${cap}\\}`), `批量识别草稿应有 ${cap} 字上限的字段`);
+  }
 });
