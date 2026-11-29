@@ -394,6 +394,55 @@ const externalResourceFailure = (text) => text.includes("Failed to load resource
 const relevant = consoleErrors.filter((text) => !text.includes("favicon") && !externalResourceFailure(text));
 check("月报页没有控制台错误", relevant.length === 0, relevant.slice(0, 2).join(" | "));
 
+// ---------------------------------------------------------------- 打印:页面上写着「打印时会自动隐藏按钮,只留内容」
+// 由来:月报这一页明说自己是「一页纸看清家里的状况,可直接打印或存成 PDF」,页脚还写着
+// 「打印时会自动隐藏按钮,只留内容」—— 而这句承诺**从来没被验过**(verify-print-layout 验的是
+// 二维码标签的毫米排版,不是月报)。这里用 print 媒体模拟量一次:该藏的藏了没、内容还在不在、
+// 有没有横向溢出(纸面宽度固定,溢出就是右侧被裁掉)。
+{
+  await page.emulateMedia({ media: "screen" });
+  await page.goto(`${BASE}/report`, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(2600);
+  await dismissBlockingDialogs(page);
+  const onScreen = await page.evaluate(() => {
+    const visible = (el) => Boolean(el && el.getClientRects().length > 0);
+    const text = document.body.innerText.replace(/\s+/g, " ");
+    const printButton = [...document.querySelectorAll("button")].find((b) => /打印|存成 PDF/.test(b.textContent || ""));
+    return { hintVisible: /打印时会自动隐藏按钮/.test(text), printButtonVisible: visible(printButton), hasContent: /物品/.test(text) && /支出|本月/.test(text) };
+  });
+  check("(屏幕上)月报写着「打印时会自动隐藏按钮,只留内容」", onScreen.hintVisible, `屏幕提示=${onScreen.hintVisible}`);
+  check("(屏幕上)打印入口就在那儿(否则下面的对比没意义)", onScreen.printButtonVisible, "");
+
+  await page.emulateMedia({ media: "print" });
+  await page.waitForTimeout(900);
+  const onPaper = await page.evaluate(() => {
+    const visible = (el) => Boolean(el && el.getClientRects().length > 0);
+    const text = document.body.innerText.replace(/\s+/g, " ");
+    const printButton = [...document.querySelectorAll("button")].find((b) => /打印|存成 PDF/.test(b.textContent || ""));
+    const shell = document.querySelector("main");
+    return {
+      hintVisible: /打印时会自动隐藏按钮/.test(text),
+      printButtonVisible: visible(printButton),
+      hasContent: /物品/.test(text) && /支出|本月/.test(text),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 2,
+      mainWidth: shell ? Math.round(shell.getBoundingClientRect().width) : null,
+      width: document.documentElement.clientWidth,
+    };
+  });
+  check("打印视图里,那句提示自己也被藏掉了", !onPaper.hintVisible, `提示可见=${onPaper.hintVisible}`);
+  check("打印视图里没有按钮(承诺的「只留内容」)", !onPaper.printButtonVisible, `按钮可见=${onPaper.printButtonVisible}`);
+  check("打印视图里正文还在(没把整页藏掉)", onPaper.hasContent, `正文=${onPaper.hasContent}`);
+  check("打印视图没有横向溢出(纸面宽度固定,溢出就是右侧被裁)", !onPaper.overflow, `可视宽=${onPaper.width} 主内容宽=${onPaper.mainWidth}`);
+  await page.emulateMedia({ media: "screen" });
+  await page.waitForTimeout(400);
+  const backOnScreen = await page.evaluate(() => {
+    const printButton = [...document.querySelectorAll("button")].find((b) => /打印|存成 PDF/.test(b.textContent || ""));
+    return Boolean(printButton && printButton.getClientRects().length > 0);
+  });
+  check("切回屏幕媒体后按钮回来了(不是被永久隐藏)", backOnScreen, "");
+}
+
+
 await context.close();
 await browser.close();
 
