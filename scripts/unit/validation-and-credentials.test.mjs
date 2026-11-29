@@ -461,6 +461,9 @@ test("输入框的上限与服务端一致 —— 不让用户白填一场再被
   const batchDrafts = readFileSync("src/components/batch-ai-import.tsx", "utf8");
   assert.match(shoppingModal, /maxLength=\{80\}/, "添加采购项的名称应限 80 字");
   assert.match(dataTools, /maxLength=\{30\}/, "成员名称应限 30 字");
+  // 空间弹窗:名称 30、缩略图 URL 1000(快捷「新建存放位置」那个小弹窗一直有 30,完整弹窗曾漏掉)
+  assert.match(shoppingModal, /maxLength=\{30\}/, "空间名称应限 30 字");
+  assert.match(shoppingModal, /maxLength=\{1000\}/, "缩略图 URL 应限 1000 字");
   for (const cap of [80, 40, 12, 500]) {
     assert.match(batchDrafts, new RegExp(`maxLength=\\{${cap}\\}`), `批量识别草稿应有 ${cap} 字上限的字段`);
   }
