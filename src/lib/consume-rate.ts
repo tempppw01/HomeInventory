@@ -119,7 +119,10 @@ export function consumeUnitsFrom(rows: readonly ConsumeHistoryRow[], currentQuan
 export async function refreshConsumeRate(tx: Prisma.TransactionClient, itemId: string, now: number = Date.now()) {
   const item = await tx.item.findUnique({ where: { id: itemId }, select: { quantity: true } });
   const rows = await recentConsumeRows(tx, itemId, now);
-  const rate = Number(consumeRateFrom(consumeUnitsFrom(rows, item?.quantity ?? 0)).toFixed(3));
+  // 不做四舍五入:写进库的就是「单位数 ÷ 30」本身。
+  // (曾经试过 toFixed(3),结果 2/30 被写成 0.067 —— verify-consume-chain 用 1e-6 的容差
+  // 比对「撤销一次应当回落到 2/30」,当场变红;而且那 0.5% 的误差没有任何好处。)
+  const rate = consumeRateFrom(consumeUnitsFrom(rows, item?.quantity ?? 0));
   await tx.item.update({ where: { id: itemId }, data: { consumeRate: rate } });
   return rate;
 }
