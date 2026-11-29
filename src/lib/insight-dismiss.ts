@@ -1,13 +1,19 @@
 // AI 建议的「忽略」逻辑 —— 纯函数,零依赖。
 //
-// 建议是模型生成的,每次文案略有不同,所以不能用文案当键:
-// 用「kind + 物品」做稳定标识,同一条建议换个说法也还是同一条。
+// 建议是模型生成的,绑定物品时用「kind + itemId」保持改写后的稳定性;
+// 没绑定物品时回退到标题与细节,避免一条泛建议把所有未绑定建议一起隐藏。
 
-export type DismissibleInsight = { kind?: string; title: string; itemId?: string | null };
+export type DismissibleInsight = { kind?: string; title: string; detail?: string; itemId?: string | null };
 
-/** 建议的稳定标识:同一类建议作用在同一件物品上,就算同一条。 */
+/**
+ * 建议的稳定标识:绑定物品时使用「类型 + 物品」;未绑定物品时用文本内容区分。
+ * 否则所有没有 itemId 的建议都落到 general:all,忽略一条会把其它建议一起隐藏。
+ */
 export function insightKey(insight: DismissibleInsight): string {
-  return `${insight.kind ?? "general"}:${insight.itemId ?? "all"}`;
+  const kind = insight.kind ?? "general";
+  if (insight.itemId) return `${kind}:${insight.itemId}`;
+  const text = `${insight.title.trim()}\u0000${insight.detail?.trim() ?? ""}`;
+  return `${kind}:text:${text}`;
 }
 
 /** 过滤掉被忽略的建议;保持原顺序。 */

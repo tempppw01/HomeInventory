@@ -35,7 +35,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
   const canRestock = (insight: { kind?: string }) => insight.kind === "restock" && !readOnly;
   // 被忽略的建议只存在本机:它们本来就是「这台设备上不想再看到」。
   const [dismissedKeys, setDismissedKeys] = useState<string[]>(() => (typeof window === "undefined" ? [] : parseDismissed(localStorage.getItem("home-inventory-dismissed-insights"))));
-  const dismissInsight = (insight: { kind?: string; title: string; itemId?: string | null }) => {
+  const dismissInsight = (insight: { kind?: string; title: string; detail?: string; itemId?: string | null }) => {
     setDismissedKeys((current) => {
       const next = addDismissed(current, insightKey(insight));
       try { localStorage.setItem("home-inventory-dismissed-insights", JSON.stringify(next)); } catch { /* 隐私模式忽略 */ }
@@ -43,7 +43,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
     });
   };
   // 一次收掉全部可见建议。只有一条时不显示这个按钮 —— 那条自带的 × 就够了。
-  const dismissAllVisible = (insights: Array<{ kind?: string; title: string; itemId?: string | null }>) => {
+  const dismissAllVisible = (insights: Array<{ kind?: string; title: string; detail?: string; itemId?: string | null }>) => {
     setDismissedKeys((current) => {
       let next = current;
       for (const insight of insights) next = addDismissed(next, insightKey(insight));

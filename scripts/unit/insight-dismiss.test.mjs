@@ -10,8 +10,10 @@ const insight = (patch) => ({ kind: patch.kind ?? "restock", title: patch.title 
 test("键由「类型 + 物品」组成,与文案无关", () => {
   assert.equal(insightKey(insight({ kind: "restock", itemId: "abc" })), "restock:abc");
   assert.equal(insightKey(insight({ kind: "restock", itemId: "abc", title: "完全不同的说法" })), "restock:abc");
-  assert.equal(insightKey({ title: "通用建议" }), "general:all");
-  assert.equal(insightKey(insight({ itemId: null })), "restock:all");
+  assert.equal(insightKey({ title: "通用建议" }), "general:text:通用建议\u0000");
+  assert.notEqual(insightKey({ title: "通用建议" }), insightKey({ title: "另一条建议" }));
+  assert.equal(insightKey({ title: "  建议  ", detail: "  细节 " }), insightKey({ title: "建议", detail: "细节" }));
+  assert.equal(insightKey(insight({ itemId: null })), "restock:text:该补货了\u0000");
 });
 
 test("过滤掉被忽略的建议,保持顺序", () => {
