@@ -19,9 +19,13 @@ export function relativeTimeText(value: string | Date | null | undefined, now: D
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} 小时前`;
 
-  const days = Math.floor(hours / 24);
-  if (days === 1) return "昨天";
-  if (days < 7) return `${days} 天前`;
+  // 小时级仍按真实经过时间表达;超过一天后,「昨天/几天前」按本地日历日计算,
+  // 不用 24 小时块,否则凌晨附近可能把前天误说成昨天。
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dateDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const calendarDays = Math.round((today.getTime() - dateDay.getTime()) / 86400000);
+  if (calendarDays === 1) return "昨天";
+  if (calendarDays < 7) return `${calendarDays} 天前`;
 
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }

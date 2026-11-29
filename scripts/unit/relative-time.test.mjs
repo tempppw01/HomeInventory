@@ -28,6 +28,14 @@ test("一天到一周按天,昨天单独说", () => {
   assert.equal(relativeTimeText(ago(3 * 86400_000), NOW), "3 天前");
 });
 
+test("自然日切换后按日历日表达,不受 24 小时分段误导", () => {
+  const now = new Date(2026, 10, 19, 0, 30, 0);
+  const yesterdayEarly = new Date(2026, 10, 18, 0, 10, 0);
+  const twoDaysAgoLate = new Date(2026, 10, 17, 23, 55, 0);
+  assert.equal(relativeTimeText(yesterdayEarly, now), "昨天", "超过一天后遇到昨天按日历日标注");
+  assert.equal(relativeTimeText(twoDaysAgoLate, now), "2 天前", "日历上前天即使只过去 35 分钟也不能叫昨天");
+});
+
 test("超过一周给日期", () => {
   assert.equal(relativeTimeText(new Date("2026-10-02T12:00:00"), NOW), "10/2");
 });
