@@ -1,8 +1,8 @@
 "use client";
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { addDismissed, filterDismissed, insightKey, parseDismissed } from "@/lib/insight-dismiss";
-import { Sparkles, X } from "lucide-react";
+import { RotateCcw, Sparkles, X } from "lucide-react";
 import { ReadOnlyContext } from "@/components/shared";
 
 async function jsonRequest<T>(url: string, options?: RequestInit): Promise<T> {
@@ -57,30 +57,40 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
     try { localStorage.removeItem("home-inventory-dismissed-insights"); } catch { /* 忽略 */ }
   };
   const [payload, setPayload] = useState<Payload | null>(null);
-  const [failed, setFailed] = useState(false);
-  const started = useRef(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const requestId = useRef(0);
+  const loadInsights = useCallback(async () => {
+    const currentRequest = ++requestId.current;
+    setLoading(true);
+    setError("");
+    try {
+      const data = await jsonRequest<Payload>("/api/ai/insights", { headers: { "x-background": "1" } });
+      if (requestId.current === currentRequest) setPayload(data);
+    } catch (cause) {
+      if (requestId.current === currentRequest) setError(cause instanceof Error ? cause.message : "暂时无法生成建议,请检查网络后重试。");
+    } finally {
+      if (requestId.current === currentRequest) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!aiAvailable || started.current) return;
-    started.current = true;
+    if (!aiAvailable) return;
     let alive = true;
     // 放到空闲时段再请求,别和首屏数据抢带宽。
-    const run = () => {
-      jsonRequest<Payload>("/api/ai/insights", { headers: { "x-background": "1" } })
-        .then((data) => { if (alive) setPayload(data); })
-        .catch(() => { if (alive) setFailed(true); });
-    };
+    const run = () => { if (alive) void loadInsights(); };
     const idle = typeof window !== "undefined" && "requestIdleCallback" in window
       ? window.requestIdleCallback(run, { timeout: 3000 })
       : setTimeout(run, 1200);
     return () => {
       alive = false;
+      requestId.current += 1;
       if (typeof window !== "undefined" && "cancelIdleCallback" in window) window.cancelIdleCallback(idle as number);
       else clearTimeout(idle as ReturnType<typeof setTimeout>);
     };
-  }, [aiAvailable]);
+  }, [aiAvailable, loadInsights]);
 
-  if (!aiAvailable || failed) return null;
+  if (!aiAvailable) return null;
 
   return (
     <section
@@ -94,10 +104,10 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
           <Sparkles size={16} />
         </span>
         <b className="text-sm">AI 本周建议</b>
-        <span className="ml-auto text-[11px] muted">{payload ? (payload.cached ? "已更新" : "刚刚生成") : "正在看家里的情况…"}</span>
+        <span className="ml-auto text-[11px] muted">{loading ? "正在看家里的情况…" : payload ? (payload.cached ? "已更新" : "刚刚生成") : "暂时无法更新"}</span>
       </div>
 
-      {!payload && (
+      {loading && !payload && (
         <div className="mt-4 space-y-2" role="status" aria-live="polite" aria-atomic="true">
           <span className="sr-only">正在分析库存并生成本周建议</span>
           <div className="h-3 w-2/3 rounded-full" aria-hidden="true" style={{ background: "var(--surface-soft)" }} />
@@ -106,8 +116,17 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
         </div>
       )}
 
+      {error && !payload && (
+        <div className="mt-3 rounded-2xl p-3" role="alert" style={{ background: "var(--surface-soft)" }}>
+          <p className="mb-2 text-sm">{error}</p>
+          <button type="button" onClick={() => void loadInsights()} disabled={loading} className="tap-target inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold disabled:opacity-60" style={{ background: "var(--primary-soft)", color: "var(--primary)" }}>
+            <RotateCcw size={15} aria-hidden="true" />{loading ? "重试中…" : "重试"}
+          </button>
+        </div>
+      )}
+
       {payload && (
-        <div role="region" aria-label="本周 AI 建议" aria-live="polite" aria-atomic="false">
+        <div role="region" aria-label="本周 AI 建议" aria-live={loading ? "polite" : undefined} aria-atomic="false" aria-busy={loading}>
           {/* 窄屏竖排:「全部标为已读」与摘要并排时,390px 下摘要只剩 206px,一句话被折成两行;
               桌面仍保持左右两端对齐。 */}
           <div className="mt-3 flex flex-col items-start gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
