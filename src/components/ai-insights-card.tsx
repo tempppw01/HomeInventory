@@ -134,6 +134,7 @@ export function AiInsightsCard({ aiAvailable, onRestock, onOpenItem }: { aiAvail
 
       {payload && (
         <div role="region" aria-label="本周 AI 建议" aria-live={loading ? "polite" : undefined} aria-atomic="false" aria-busy={loading}>
+          {loading && <span className="sr-only" role="status" aria-live="polite">正在更新本周建议</span>}
           {/* 窄屏竖排:「全部标为已读」与摘要并排时,390px 下摘要只剩 206px,一句话被折成两行;
               桌面仍保持左右两端对齐。 */}
           <div className="mt-3 flex flex-col items-start gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
