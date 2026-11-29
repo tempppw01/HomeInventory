@@ -1,6 +1,6 @@
 {
   "name": "home-inventory",
-  "version": "0.1.156",
+  "version": "0.1.157",
   "private": true,
   "engines": {
     "node": ">=22"
