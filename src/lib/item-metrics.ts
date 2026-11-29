@@ -13,10 +13,20 @@ const dayMs = 86400000;
 
 export function usageDays(purchaseDate: string | Date | null, now = new Date()) {
   if (!purchaseDate) return null;
-  const start = new Date(purchaseDate);
-  if (Number.isNaN(start.getTime()) || start.getTime() > now.getTime()) return null;
-  const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  // 纯日期字符串代表用户选中的本地日历日,不能经 `new Date("YYYY-MM-DD")`
+  // 按 UTC 零点解析(在北美时区会回退到前一天);时间戳/Date 则按本地日历日取值。
+  const dateOnly = typeof purchaseDate === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(purchaseDate.trim()) : null;
+  const start = dateOnly ? null : new Date(purchaseDate);
+  if (start && (Number.isNaN(start.getTime()) || start.getTime() > now.getTime())) return null;
+  const year = dateOnly ? Number(dateOnly[1]) : start!.getFullYear();
+  const month = dateOnly ? Number(dateOnly[2]) - 1 : start!.getMonth();
+  const day = dateOnly ? Number(dateOnly[3]) : start!.getDate();
+  const startDay = Date.UTC(year, month, day);
+  const normalized = new Date(startDay);
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  if (Number.isNaN(startDay) || month < 0 || month > 11 || day < 1 || day > daysInMonth || normalized.getUTCFullYear() !== year || normalized.getUTCMonth() !== month || normalized.getUTCDate() !== day) return null;
   const currentDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  if (startDay > currentDay) return null;
   return Math.max(1, Math.floor((currentDay - startDay) / dayMs) + 1);
 }
 

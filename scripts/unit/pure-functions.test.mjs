@@ -19,6 +19,16 @@ const consumable = { type: "CONSUMABLE", name: "洗衣液", category: "清洁", 
 const durable = { type: "DURABLE", name: "电钻", category: "家电", unit: "台" };
 
 // ---------------------------------------------------------------- 数量归一化
+test("纯日期购买日按本地日历日计算,不受 UTC 解析影响", () => {
+  const days = usageDays("2026-11-16", new Date("2026-11-17T12:00:00+08:00"));
+  assert.equal(days, 2);
+});
+
+test("非法或未来购买日不计算使用天数", () => {
+  assert.equal(usageDays("2026-02-30", new Date("2026-11-17T12:00:00+08:00")), null);
+  assert.equal(usageDays("2026-11-18", new Date("2026-11-17T12:00:00+08:00")), null);
+});
+
 test("计数单位:小数会被四舍五入到整数", () => {
   for (const unit of ["件", "个", "盒", "瓶", "袋", "卷", "包", "台"]) {
     assert.equal(isCountUnit(unit), true, `${unit} 应该是计数单位`);
