@@ -244,7 +244,9 @@ await page.waitForTimeout(600);
 
     const ui = await page.evaluate(() => {
       const dialog = document.querySelector('[role="dialog"]');
-      const toast = document.querySelector('[role="status"]');
+      // 只认 toast 自己:`role="status"` 是共享的(AI 建议卡片、各类横幅都用它),
+      // 先出现的那条会把 toast 顶掉。
+      const toast = document.querySelector("[data-toast]") ?? document.querySelector('[role="status"]');
       return {
         dialogOpen: Boolean(dialog),
         // 整段文本都要查:错误提示在弹窗最底部,按前 200 字截断会把它切掉(第一次就是这么误判的)
