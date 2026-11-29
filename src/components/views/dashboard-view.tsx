@@ -383,7 +383,7 @@ export function HomeInsightsCompact({ data, onRestock }: { data: DashboardData; 
     {data.consumption.length > 0 && (
       <div className="mt-4 border-t pt-3" style={{ borderColor: "var(--hairline)" }}>
         <div className="mb-2 text-xs font-bold muted">最近用得多</div>
-        <RankBars rows={data.consumption.map((row) => ({ label: row.itemName, value: row.count, hint: "次" }))} ariaLabel="最近消耗次数排行" tone="warning" />
+        <RankBars rows={data.consumption.map((row) => ({ label: row.itemName, value: row.count }))} ariaLabel="最近消耗次数排行" tone="warning" valueFormatter={(value) => `${value} 次`} />
       </div>
     )}
 

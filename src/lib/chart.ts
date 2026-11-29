@@ -72,6 +72,28 @@ export function formatCompact(value: number): string {
   return String(Math.round(value));
 }
 
+/** 图表数值的格式化方式(可序列化:服务端组件不能把函数传给客户端组件)。 */
+export type ChartFormat = "compact" | "money" | "percent" | "count";
+
+/**
+ * 选出图表数值的格式化函数。优先级:**显式传入的 valueFormatter > format 名字 > 紧凑写法**。
+ *
+ * 抽成纯函数的原因:这段判定原先写在 charts.tsx 里,而 RankBars 的参数带着
+ * `valueFormatter = (value) => String(value)` 这个**默认值** —— 于是它永远非空,
+ * `format` 那一支在 RankBars 上从来没生效过(写了 format="compact" 也只会原样打印数字)。
+ * 现在默认值去掉,优先级也只有这一份,可以直接单测。
+ */
+export function chartValueFormatter(
+  format?: ChartFormat,
+  valueFormatter?: (value: number) => string,
+): (value: number) => string {
+  if (valueFormatter) return valueFormatter;
+  if (format === "money") return (value: number) => `¥${Math.round(value)}`;
+  if (format === "percent") return (value: number) => `${Math.round(value)}%`;
+  if (format === "count") return (value: number) => `${Math.round(value)} 件`;
+  return formatCompact;
+}
+
 export type MonthlyBucket = { month: string; label: string; total: number };
 
 /**

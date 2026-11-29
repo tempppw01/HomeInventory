@@ -2,8 +2,9 @@
 //   npm run test:unit
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
-import { niceMax, ticksFor, barLayout, pointLayout, sharesOf, formatCompact, monthlyBuckets, monthOverMonth } from "../../src/lib/chart.ts";
+import { niceMax, ticksFor, barLayout, pointLayout, sharesOf, formatCompact, monthlyBuckets, monthOverMonth, chartValueFormatter } from "../../src/lib/chart.ts";
 
 test("坐标上限取 1/2/5 × 10^n", () => {
   assert.equal(niceMax(0), 1);
@@ -55,6 +56,26 @@ test("金额简写", () => {
   assert.equal(formatCompact(1200), "1.2k");
   assert.equal(formatCompact(12000), "1.2万");
   assert.equal(formatCompact(240000), "24万");
+});
+
+test("图表数值格式化:显式 valueFormatter 优先于 format 名字,format 名字优先于紧凑写法", () => {
+  // 由来:RankBars 的 valueFormatter 原先带默认值,于是它永远非空,
+  // format 那一支在它身上从未生效(传 format="compact" 也只会原样打印数字)。
+  assert.equal(chartValueFormatter(undefined, (value) => `${value} 次`)(5), "5 次", "显式函数优先");
+  assert.equal(chartValueFormatter("money", (value) => `${value} 次`)(5), "5 次", "两者同时给出时以显式函数为准");
+  assert.equal(chartValueFormatter("money")(12.4), "¥12");
+  assert.equal(chartValueFormatter("percent")(99.6), "100%");
+  assert.equal(chartValueFormatter("count")(7), "7 件");
+  assert.equal(chartValueFormatter("compact")(1200), "1.2k");
+  assert.equal(chartValueFormatter()(1200), "1.2k", "什么都没给时用紧凑写法");
+});
+
+test("消耗次数排行不再拼出「5 · 次」这种半截单位", () => {
+  // 实测:概览「最近用得多」此前给 RankBars 传 hint: "次",
+  // 而组件把 hint 拼在「· 」后面 → 行尾是「5 · 次」,单位与数字被分开、读起来像漏了字。
+  const dashboard = readFileSync(new URL("../../src/components/views/dashboard-view.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(dashboard, /hint:\s*"次"/);
+  assert.match(dashboard, /valueFormatter=\{\(value\) => `\$\{value\} 次`\}/, "次数要跟着数字一起写出来");
 });
 
 test("按月归集:补齐空月份", () => {

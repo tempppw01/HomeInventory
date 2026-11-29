@@ -5,22 +5,17 @@
 // 无障碍:每张图都带 role="img" + aria-label 概述,关键数值同时以文本列出;
 // 需要下钻时(onSelect)图例会变成真正的按钮,带可读的 aria-label。
 
-import { barLayout, formatCompact, niceMax, sharesOf, ticksFor, type SeriesPoint } from "@/lib/chart";
+import { barLayout, chartValueFormatter, niceMax, sharesOf, ticksFor, type ChartFormat, type SeriesPoint } from "@/lib/chart";
 
 /**
  * 数值格式用「名字」而不是函数传递。
  * 服务端组件不能把函数传给客户端组件(React 会直接报错),所以这里用可序列化的枚举,
  * 需要时仍可传 valueFormatter(仅限客户端组件使用)。
+ * 优先级与判定都收在 lib/chart 的 chartValueFormatter 里(那里有单测)。
  */
-export type ChartFormat = "compact" | "money" | "percent" | "count";
+export type { ChartFormat };
 
-function resolveFormatter(format: ChartFormat | undefined, valueFormatter?: (value: number) => string) {
-  if (valueFormatter) return valueFormatter;
-  if (format === "money") return (value: number) => `¥${Math.round(value)}`;
-  if (format === "percent") return (value: number) => `${Math.round(value)}%`;
-  if (format === "count") return (value: number) => `${Math.round(value)} 件`;
-  return formatCompact;
-}
+const resolveFormatter = chartValueFormatter;
 
 /** 按月支出的柱状图。 */
 export function MonthlyBars({
@@ -83,7 +78,7 @@ export function RankBars({
   rows,
   ariaLabel,
   format,
-  valueFormatter = (value: number) => String(value),
+  valueFormatter,
   tone = "primary",
   onSelect,
 }: {
