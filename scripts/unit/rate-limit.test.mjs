@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { clientAddress, rateLimit, resetRateLimit } from "../../src/lib/rate-limit.ts";
+import { clientAddress, rateLimit, rateLimitBucketCount, resetRateLimit } from "../../src/lib/rate-limit.ts";
 
 const uniqueKey = (label) => `${label}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -70,4 +70,28 @@ test("resetRateLimit 清掉计数(登录成功后", () => {
   assert.equal(rateLimit(key, 1, 60_000, { increment: false }).ok, false);
   resetRateLimit(key);
   assert.equal(rateLimit(key, 1, 60_000, { increment: false }).ok, true);
+});
+
+test("过期条目会被清掉:key 里含来源,攻击者能控住增长", async () => {
+  // 由来(2026-11-30 实测代码):buckets 里的过期条目从来没人删,而 key 含来源
+  // (login:${ip})—— 直连部署下 X-Forwarded-For 由客户端说了算,换一个地址就是一个新 key,
+  // 于是这个 Map 可以被一直塞大。单条很小,但增长是**攻击者可控**的。
+  const before = rateLimitBucketCount();
+  for (let index = 0; index < 600; index += 1) rateLimit(`sweep-probe-${index}`, 1, 30);
+  const afterFill = rateLimitBucketCount();
+  assert.ok(afterFill >= before + 500, `塞进去 600 条却只多出 ${afterFill - before} 条?`);
+
+  // 等这批 30ms 窗口过期,再插一条 —— 达到阈值时会顺手清掉过期条目
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  rateLimit("sweep-trigger", 1, 30);
+  const afterSweep = rateLimitBucketCount();
+  assert.ok(afterSweep < before + 50, `过期条目没被清掉:${before} → ${afterFill} → ${afterSweep}`);
+});
+
+test("即使全都没过期,记账也不会无限增长(上限内)", () => {
+  const before = rateLimitBucketCount();
+  for (let index = 0; index < 6000; index += 1) rateLimit(`cap-probe-${index}`, 1, 60_000);
+  const after = rateLimitBucketCount();
+  assert.ok(after <= before + 6000, "不该出现越界(健全性)");
+  assert.ok(after <= 5001, `超过上限了:${after}`);
 });

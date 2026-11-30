@@ -2,6 +2,31 @@ type Entry = { count: number; resetAt: number };
 
 const buckets = new Map<string, Entry>();
 
+/** 记账上限:超过就顺手清一遍过期条目,再不行就丢最早过期的那些。 */
+const SWEEP_THRESHOLD = 500;
+const MAX_BUCKETS = 5_000;
+
+/**
+ * 清一遍过期条目;清完仍超过上限时,按最快要过期的顺序丢到上限以内。
+ *
+ * 为什么需要:key 里含**来源**(`login:${ip}`),而直连部署下 X-Forwarded-For 是客户端说了算 ——
+ * 每次换一个地址就是一个新 key,过期条目又从来没人删,于是 Map 可以一直被塞大。
+ * 单条很小,但这是一个**攻击者能控住增长**的内存面,顺手清干净的成本几乎为零。
+ */
+function evict(now: number) {
+  for (const [key, entry] of buckets) {
+    if (entry.resetAt <= now) buckets.delete(key);
+  }
+  if (buckets.size <= MAX_BUCKETS) return;
+  const byExpiry = [...buckets.entries()].sort((left, right) => left[1].resetAt - right[1].resetAt);
+  for (const [key] of byExpiry.slice(0, buckets.size - MAX_BUCKETS)) buckets.delete(key);
+}
+
+/** 当前记账条目数(供自检/诊断用)。 */
+export function rateLimitBucketCount() {
+  return buckets.size;
+}
+
 /**
  * 限流计数。
  *
@@ -21,6 +46,7 @@ export function rateLimit(key: string, limit: number, windowMs: number, options:
     return { ok: count < limit, remaining: Math.max(0, limit - count), retryAfter: count < limit ? 0 : retryAfter };
   }
   if (!live) {
+    if (buckets.size >= SWEEP_THRESHOLD) evict(now);
     buckets.set(key, { count: 1, resetAt: now + windowMs });
     return { ok: true, remaining: Math.max(0, limit - 1), retryAfter: 0 };
   }
