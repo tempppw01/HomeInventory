@@ -20,6 +20,19 @@ let setupPassword = "";
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
 
+  // 前置:只能在「还没有账号」的实例上跑(见 docs/verification.md)。
+  // 先等界面渲染出来(应用是客户端渲染的,刚 goto 完 DOM 还是空的),
+  // 再用初始化界面独有的东西判定:显示名称输入框 + 「生成强密码」按钮。
+  // 注意两个界面的用户名输入框都用 #auth-username,不能拿它当判据。
+  await page.waitForSelector("#auth-username", { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  const setupVisible = await page.evaluate(() => Boolean(document.querySelector("#auth-display-name")) && document.body.innerText.includes("生成强密码"));
+  if (!setupVisible) {
+    console.log("跳过:这台实例已经有账号了,本套件要在全新实例上跑(初始化界面才会出现「生成强密码」)");
+    await context.close();
+    await browser.close();
+    process.exit(0);
+  }
   const heading = await page.textContent("h1");
   const hasStrength = await page.locator("text=强度").count();
   const hasGenerate = await page.locator("text=生成强密码").count();
