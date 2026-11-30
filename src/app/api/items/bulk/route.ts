@@ -4,6 +4,7 @@ import { apiError, requireWritableUser } from "@/lib/api";
 import { bulkItemPatchSchema } from "@/lib/validation";
 import { z } from "zod";
 import { planItemUpdate, recordConsumeFromUpdate, type ItemFieldPatch } from "@/lib/item-update";
+import { deleteStoredImage } from "@/lib/oss";
 
 export async function PATCH(request: NextRequest) {
   try {
@@ -47,12 +48,27 @@ export async function DELETE(request: NextRequest) {
     const user = await requireWritableUser();
     const body = await request.json().catch(() => ({}));
     const ids = z.array(z.string().trim().min(1).max(80)).min(1, "请选择物品").max(100, "单次最多删除 100 件物品").parse(body.ids);
+    // 永久删除(清空回收站):**只对已经在回收站里的物品生效** —— 这是一道安全栏,
+    // 免得有人拿批量接口把在用的东西一次抹掉(单件永久删除那条路有明确二次确认)。
+    const permanent = body.permanent === true;
+    // 事务里只碰数据库;删文件是外部副作用,放到事务提交之后再做。
+    let imagesToDelete: string[] = [];
     const result = await prisma.$transaction(async (tx) => {
+      if (permanent) {
+        const trashed = await tx.item.findMany({ where: { id: { in: ids }, deletedAt: { not: null } }, select: { id: true, name: true, imageUrl: true } });
+        if (!trashed.length) return 0;
+        await tx.item.deleteMany({ where: { id: { in: trashed.map((item) => item.id) } } });
+        await tx.activityLog.createMany({ data: trashed.map((item) => ({ action: "DELETE_PERMANENT", itemName: item.name, userId: user.id, detail: "永久删除物品(历史关联已保留为名称快照)" })) });
+        imagesToDelete = trashed.map((item) => item.imageUrl).filter((url): url is string => Boolean(url));
+        return trashed.length;
+      }
       const updated = await tx.item.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true, name: true } });
       await tx.item.updateMany({ where: { id: { in: ids }, deletedAt: null }, data: { deletedAt: new Date() } });
       if (updated.length) await tx.activityLog.createMany({ data: updated.map((item) => ({ action: "DELETE", itemId: item.id, itemName: item.name, userId: user.id, detail: "批量移入回收站" })) });
       return updated.length;
     });
+    // 图片删不掉不该让整次操作失败(数据已经删了),所以逐个吞掉错误。
+    for (const url of imagesToDelete) await deleteStoredImage(url).catch(() => undefined);
     return NextResponse.json({ count: result });
   } catch (error) { return apiError(error); }
 }
