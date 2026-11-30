@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { retryAfterMessage } from "@/lib/wait-phrase";
 import { prisma } from "@/lib/prisma";
 import { hashPassword, verifyPassword } from "@/lib/account-auth";
 import { generateRecoveryCode, isRecoveryCodeShape, normalizeRecoveryCode } from "@/lib/recovery-code";
@@ -20,11 +21,11 @@ const DUMMY_HASH = `${"0".repeat(32)}:${"0".repeat(128)}`;
  */
 export async function POST(request: NextRequest) {
   const ipGuard = rateLimit(`recovery-reset:${clientAddress(request)}`, 10, 10 * 60_000);
-  if (!ipGuard.ok) return NextResponse.json({ error: `当前网络尝试次数过多,请 ${ipGuard.retryAfter} 秒后再试` }, { status: 429, headers: { "Retry-After": String(ipGuard.retryAfter) } });
+  if (!ipGuard.ok) return NextResponse.json({ error: `${retryAfterMessage("当前网络尝试次数过多", ipGuard.retryAfter)}` }, { status: 429, headers: { "Retry-After": String(ipGuard.retryAfter) } });
   // `clientAddress` 优先读 X-Forwarded-For,而反向代理没剥离该头时可以伪造,
   // 所以再加一道与来源无关的全局上限,避免用换 IP 的方式无限试探。
   const globalGuard = rateLimit("recovery-reset:global", 60, 10 * 60_000);
-  if (!globalGuard.ok) return NextResponse.json({ error: `服务器正忙,请 ${globalGuard.retryAfter} 秒后再试` }, { status: 429, headers: { "Retry-After": String(globalGuard.retryAfter) } });
+  if (!globalGuard.ok) return NextResponse.json({ error: `${retryAfterMessage("服务器正忙", globalGuard.retryAfter)}` }, { status: 429, headers: { "Retry-After": String(globalGuard.retryAfter) } });
 
   let payload: { username: string; code: string; password: string };
   try {
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
 
   // 这一重按用户名计数,不受伪造 X-Forwarded-For 影响,是防定向爆破的主控制。
   const userGuard = rateLimit(`recovery-reset-user:${payload.username}`, 5, 10 * 60_000);
-  if (!userGuard.ok) return NextResponse.json({ error: `该账号尝试次数过多,请 ${userGuard.retryAfter} 秒后再试` }, { status: 429, headers: { "Retry-After": String(userGuard.retryAfter) } });
+  if (!userGuard.ok) return NextResponse.json({ error: `${retryAfterMessage("该账号尝试次数过多", userGuard.retryAfter)}` }, { status: 429, headers: { "Retry-After": String(userGuard.retryAfter) } });
 
   const user = await prisma.user.findUnique({ where: { username: payload.username } });
   const stored = user?.recoveryCodeHash ?? null;

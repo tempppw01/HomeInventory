@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { retryAfterMessage } from "@/lib/wait-phrase";
 import OSS from "ali-oss";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -31,7 +32,7 @@ export async function POST(request: NextRequest) {
   try {
     const user = await requireWritableUser();
     const guard = rateLimit(`upload:${user.id}`, 40, 60 * 60_000);
-    if (!guard.ok) return NextResponse.json({ error: `图片上传较频繁，请 ${guard.retryAfter} 秒后再试` }, { status: 429, headers: { "Retry-After": String(guard.retryAfter) } });
+    if (!guard.ok) return NextResponse.json({ error: `${retryAfterMessage("图片上传较频繁", guard.retryAfter)}` }, { status: 429, headers: { "Retry-After": String(guard.retryAfter) } });
     const config = await getOssConfig();
     if (!config) return NextResponse.json({ error: "请先在设置中配置图片存储方式" }, { status: 400 });
 

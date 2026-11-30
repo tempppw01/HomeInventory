@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { retryAfterMessage } from "@/lib/wait-phrase";
 import { prisma } from "@/lib/prisma";
 import { requireUser, verifyPassword } from "@/lib/account-auth";
 import { hashRecoveryCode } from "@/lib/recovery-hash";
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
   try {
     const user = await requireUser();
     const guard = rateLimit(`recovery-mint:${user.id}`, 5, 60_000);
-    if (!guard.ok) return NextResponse.json({ error: `操作过于频繁,请 ${guard.retryAfter} 秒后再试` }, { status: 429, headers: { "Retry-After": String(guard.retryAfter) } });
+    if (!guard.ok) return NextResponse.json({ error: `${retryAfterMessage("操作过于频繁", guard.retryAfter)}` }, { status: 429, headers: { "Retry-After": String(guard.retryAfter) } });
 
     const { password } = recoveryMintSchema.parse(await request.json().catch(() => ({})));
     if (!verifyPassword(password, user.passwordHash)) return NextResponse.json({ error: "当前密码不正确" }, { status: 400 });

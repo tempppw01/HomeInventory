@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { retryAfterMessage } from "@/lib/wait-phrase";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { SCAN_CONSUME_BLOCKER_MESSAGE, scanConsumeBlocker } from "@/lib/item-metrics";
@@ -17,7 +18,7 @@ export async function POST(request: NextRequest) {
     // drain stock by replaying the request with fresh ids.
     const guard = rateLimit(`public-consume:${clientAddress(request)}`, 30, 60_000);
     if (!guard.ok) {
-      return NextResponse.json({ error: `扫码消耗操作过于频繁,请 ${guard.retryAfter} 秒后再试` }, { status: 429, headers: { "Retry-After": String(guard.retryAfter) } });
+      return NextResponse.json({ error: `${retryAfterMessage("扫码消耗操作过于频繁", guard.retryAfter)}` }, { status: 429, headers: { "Retry-After": String(guard.retryAfter) } });
     }
     const { itemId, requestId } = consumeSchema.parse(await request.json());
     // 同一个 requestId 的并发重复提交(手机重试、连点)在 MySQL 上会两边都读不到既有记录,

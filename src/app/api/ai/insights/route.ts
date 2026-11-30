@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { retryAfterMessage } from "@/lib/wait-phrase";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { apiError } from "@/lib/api";
@@ -99,7 +100,7 @@ export async function GET(request: Request) {
     const guard = rateLimit(`ai-insights:${user.id}`, 10, 60_000);
     if (!guard.ok) {
       return NextResponse.json(
-        { error: `AI 建议刷新得太频繁,请 ${guard.retryAfter} 秒后再试(一分钟最多 10 次)`, code: "AI_RATE_LIMITED" },
+        { error: `${retryAfterMessage("AI 建议刷新得太频繁", guard.retryAfter)}(一分钟最多 10 次)`, code: "AI_RATE_LIMITED" },
         { status: 429, headers: { "Retry-After": String(guard.retryAfter) } },
       );
     }
