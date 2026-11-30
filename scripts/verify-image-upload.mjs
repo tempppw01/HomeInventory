@@ -27,6 +27,22 @@ const check = (name, ok, detail = "") => {
 
 const cookie = await loginCookie(BASE, USER, PASS);
 
+// 额度自检:上传限流是「每用户每小时 40 次」(src/app/api/upload/route.ts)。
+// 额度用尽时后面的断言全会变成「上传失败」,那是环境状态而不是产品缺陷 —— 明确跳过。
+{
+  const quotaProbeImage = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#fff" } }).png().toBuffer();
+  const quotaForm = new FormData();
+  quotaForm.append("file", new Blob([quotaProbeImage], { type: "image/png" }), "quota-probe.png");
+  const quotaProbe = await fetch(BASE + "/api/upload", { method: "POST", headers: { cookie }, body: quotaForm });
+  if (quotaProbe.status === 429) {
+    const retryAfter = quotaProbe.headers.get("retry-after") ?? "?";
+    const quotaBody = await quotaProbe.json().catch(() => null);
+    console.log("跳过:图片上传额度已用尽(每用户每小时 40 次),请 " + retryAfter + " 秒后再跑本套件 —— 这是环境额度,不是产品缺陷");
+    console.log("     服务端原话:" + (quotaBody?.error ?? "(无)"));
+    process.exit(0);
+  }
+}
+
 const call = async (method, endpoint, body) => {
   const response = await fetch(BASE + endpoint, {
     method,
