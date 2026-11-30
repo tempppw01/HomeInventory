@@ -669,6 +669,39 @@ const baseItem = { name: "T-基础物品", category: "日用", type: "CONSUMABLE
 }
 
 // ============ 清理 ============
+// ============ 批量永久删除(回收站「清空」) ============
+// 2026-11-30 新增的接口行为,这里钉住三条:
+//   ① 只对**已在回收站**里的物品生效;② 在用的物品拿这个接口删不动(安全栏);
+//   ③ 删完真的查不到(404)。前端回收站底部的「清空回收站」走的就是这条路。
+{
+  const trashIds = [];
+  for (let index = 0; index < 3; index += 1) {
+    const createdItem = await call("POST", "/api/items", {
+      name: `T-批量清空-${Date.now().toString(36)}-${index}`,
+      category: "日用", type: "CONSUMABLE", unit: "件", quantity: 1, minQuantity: 0, remainingPercent: 100,
+    });
+    if (createdItem.body?.id) { trashIds.push(createdItem.body.id); created.items.push(createdItem.body.id); }
+  }
+  const liveItem = await call("POST", "/api/items", {
+    name: `T-批量清空-在用-${Date.now().toString(36)}`,
+    category: "日用", type: "CONSUMABLE", unit: "件", quantity: 1, minQuantity: 0, remainingPercent: 100,
+  });
+  const liveId = liveItem.body?.id ?? null;
+  if (liveId) created.items.push(liveId);
+
+  const soft = await call("DELETE", "/api/items/bulk", { ids: trashIds });
+  record("items", "批量移入回收站:数量对得上", soft.body?.count === trashIds.length, `count=${soft.body?.count} 期望=${trashIds.length}`);
+
+  // 安全栏:在用的物品走永久删除分支不该被动
+  const guarded = await call("DELETE", "/api/items/bulk", { ids: liveId ? [liveId] : [], permanent: true });
+  const liveStill = liveId ? await call("GET", `/api/items/${liveId}`) : { status: 0 };
+  record("items", "批量永久删除不会碰在用的物品(安全栏)", guarded.body?.count === 0 && liveStill.status === 200, `count=${guarded.body?.count} 之后GET=${liveStill.status}`);
+
+  const purged = await call("DELETE", "/api/items/bulk", { ids: trashIds, permanent: true });
+  const statuses = [];
+  for (const id of trashIds) statuses.push((await call("GET", `/api/items/${id}`)).status);
+  record("items", "批量永久删除:回收站里的物品真的没了", purged.body?.count === trashIds.length && statuses.every((status) => status === 404), `count=${purged.body?.count} GET=${statuses.join(",")}`);
+}
 if (!process.argv.includes("--keep")) {
   for (const id of created.items) await call("DELETE", `/api/items/${id}`);
   for (const id of created.tasks) await fetchWithRetry(`${BASE}/api/tasks`, { method: "PATCH", headers: { cookie: cookies, "content-type": "application/json" }, body: JSON.stringify({ id, action: "delete" }) }).catch(() => {});
