@@ -67,9 +67,9 @@ const dashboard = async () => (await api("GET", "/api/dashboard")).body;
   const items = data?.items?.length ?? -1;
   const shopping = data?.shopping?.length ?? -1;
   check("目标实例是空库(物品 0 件、采购项 0 条)", items === 0 && shopping === 0,
-    `items=${items} shopping=${shopping} @ ${BASE} —— 这个套件要跑在空库实例上,不然首屏不会挑到探针物品`);
+    `items=${items} shopping=${shopping} @ ${BASE} —— 这个套件要跑在空库实例上,不然首屏不会挑到探针物品(先用 node scripts/make-empty-probe-db.mjs 造一个空库,再按脚本头的提示起实例)`);
   if (items !== 0 || shopping !== 0) {
-    console.log("      请指向空库实例(CI 用 3002;本地先建一个临时库再起实例),或在清空后重跑");
+    console.log("      本地可先跑 node scripts/make-empty-probe-db.mjs(它会把起实例的命令打出来),再把 BASE_URL 指过去");
     await finish(1);
   }
 }
