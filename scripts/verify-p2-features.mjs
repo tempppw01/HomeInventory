@@ -491,19 +491,27 @@ console.log("已清理");
 {
   const stamp = Date.now().toString(36);
   const created = await page.evaluate(async (name) => {
-    const r = await fetch("/api/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, category: "日用", type: "CONSUMABLE", unit: "件", quantity: 1, minQuantity: 0, remainingPercent: 100 }) });
-    return (await r.json()).id ?? null;
+    // 带一个真实位置:回收站那一行要能说出「原来放在哪」,恢复前才能分辨同名物品。
+    // 空间清单只有 /api/dashboard 提供(/api/locations 没有 GET)。
+    const dashboard = await (await fetch("/api/dashboard", { cache: "no-store" })).json().catch(() => ({}));
+    const locations = Array.isArray(dashboard?.locations) ? dashboard.locations : [];
+    const locationId = Array.isArray(locations) && locations[0] ? locations[0].id : "";
+    const r = await fetch("/api/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, category: "日用", type: "CONSUMABLE", unit: "件", quantity: 2, minQuantity: 0, remainingPercent: 100, locationId }) });
+    const body = await r.json();
+    return { id: body?.id ?? null, locationName: Array.isArray(locations) && locations[0] ? locations[0].name : "" };
   }, `P2-清空回收站-${stamp}`);
-  record("回收站:建出一件探针物品", Boolean(created), `id=${created}`);
+  record("回收站:建出一件探针物品(带位置)", Boolean(created?.id), `id=${created?.id} location=${created?.locationName}`);
 
-  if (created) {
-    await page.evaluate(async (id) => { await fetch("/api/items/bulk", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids: [id] }) }); }, created);
+  if (created?.id) {
+    await page.evaluate(async (id) => { await fetch("/api/items/bulk", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids: [id] }) }); }, created.id);
     await page.goto(BASE);
     await page.waitForTimeout(2200);
     await dismissBlockingDialogs(page);
     await page.evaluate(() => { [...document.querySelectorAll("button")].find((node) => (node.getAttribute("aria-label") || "") === "回收站")?.click(); });
     const binText = await recycleBinText(`P2-清空回收站-${stamp}`);
     record("回收站:列出来了,并且有「清空回收站」按钮", binText.includes(`P2-清空回收站-${stamp}`) && /清空回收站\(\d+ 件\)/.test(binText), binText.slice(0, 120));
+    record("回收站:每行说清数量与原来放在哪", binText.includes("2 件") && Boolean(created.locationName) && binText.includes(`原在${created.locationName}`), binText.slice(0, 160));
+    record("回收站:顶栏显示共几件", /共 \d+ 件/.test(binText), binText.slice(0, 80));
 
     await page.evaluate(() => { [...document.querySelectorAll("button")].find((node) => (node.textContent || "").includes("清空回收站"))?.click(); });
     await page.waitForTimeout(600);
@@ -511,7 +519,7 @@ console.log("已清理");
     record("回收站:确认框说清「会被永久删除、无法恢复」", /物品会被永久删除,无法恢复/.test(confirmText), confirmText.slice(0, 100));
     await page.evaluate(() => { [...document.querySelectorAll("button")].find((node) => /^永久删除 \d+ 件$/.test((node.textContent || "").trim()))?.click(); });
     const afterText = await recycleBinText("回收站为空");
-    const status = await page.evaluate(async (id) => (await fetch(`/api/items/${id}`, { cache: "no-store" })).status, created);
+    const status = await page.evaluate(async (id) => (await fetch(`/api/items/${id}`, { cache: "no-store" })).status, created.id);
     record("回收站:清空后界面回到空态", /回收站为空/.test(afterText), afterText.slice(0, 80));
     record("回收站:清空后物品真的没了(404)", status === 404, `GET=${status}`);
   }
