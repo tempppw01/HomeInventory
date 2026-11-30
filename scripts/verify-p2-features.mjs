@@ -6,7 +6,20 @@ const BASE = process.env.BASE_URL || "http://127.0.0.1:3001";
 const results = [];
 const record = (name, ok, detail) => { results.push({ name, ok, detail }); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  → " + detail}`); };
 
-const browser = await launchChromium();
+/** 等回收站**弹层**里出现期望内容(轮询;并且必须限定在弹层内 —— 侧栏按钮同名)。 */
+const recycleBinText = async (needle, timeoutMs = 8000) => {
+  const deadline = Date.now() + timeoutMs;
+  let text = "";
+  while (Date.now() < deadline) {
+    text = await page.evaluate(() => {
+      const dialog = [...document.querySelectorAll('[role="dialog"]')].find((node) => node.getAttribute("aria-label") === "回收站");
+      return (dialog?.innerText || "").replace(/\s+/g, " ");
+    });
+    if (!needle || text.includes(needle) || /回收站为空/.test(text)) break;
+    await page.waitForTimeout(250);
+  }
+  return text;
+};const browser = await launchChromium();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
 const page = await context.newPage();
 await page.goto(BASE, { waitUntil: "domcontentloaded" });
@@ -472,6 +485,37 @@ console.log("已清理");
   }
 }
 
+
+// ============ 回收站「清空」按钮(2026-11-30 新增)============
+// 新功能要有回归:建一件 → 移入回收站 → 打开回收站看到按钮 → 清空 → 空态 + 真的 404。
+{
+  const stamp = Date.now().toString(36);
+  const created = await page.evaluate(async (name) => {
+    const r = await fetch("/api/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, category: "日用", type: "CONSUMABLE", unit: "件", quantity: 1, minQuantity: 0, remainingPercent: 100 }) });
+    return (await r.json()).id ?? null;
+  }, `P2-清空回收站-${stamp}`);
+  record("回收站:建出一件探针物品", Boolean(created), `id=${created}`);
+
+  if (created) {
+    await page.evaluate(async (id) => { await fetch("/api/items/bulk", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids: [id] }) }); }, created);
+    await page.goto(BASE);
+    await page.waitForTimeout(2200);
+    await dismissBlockingDialogs(page);
+    await page.evaluate(() => { [...document.querySelectorAll("button")].find((node) => (node.getAttribute("aria-label") || "") === "回收站")?.click(); });
+    const binText = await recycleBinText(`P2-清空回收站-${stamp}`);
+    record("回收站:列出来了,并且有「清空回收站」按钮", binText.includes(`P2-清空回收站-${stamp}`) && /清空回收站\(\d+ 件\)/.test(binText), binText.slice(0, 120));
+
+    await page.evaluate(() => { [...document.querySelectorAll("button")].find((node) => (node.textContent || "").includes("清空回收站"))?.click(); });
+    await page.waitForTimeout(600);
+    const confirmText = await page.evaluate(() => [...document.querySelectorAll('[role="dialog"]')].map((node) => (node.innerText || "").replace(/\s+/g, " ")).find((text) => text.includes("无法恢复")) || "");
+    record("回收站:确认框说清「会被永久删除、无法恢复」", /物品会被永久删除,无法恢复/.test(confirmText), confirmText.slice(0, 100));
+    await page.evaluate(() => { [...document.querySelectorAll("button")].find((node) => /^永久删除 \d+ 件$/.test((node.textContent || "").trim()))?.click(); });
+    const afterText = await recycleBinText("回收站为空");
+    const status = await page.evaluate(async (id) => (await fetch(`/api/items/${id}`, { cache: "no-store" })).status, created);
+    record("回收站:清空后界面回到空态", /回收站为空/.test(afterText), afterText.slice(0, 80));
+    record("回收站:清空后物品真的没了(404)", status === 404, `GET=${status}`);
+  }
+}
 await browser.close();
 
 const failed = results.filter((row) => !row.ok);
