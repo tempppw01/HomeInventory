@@ -669,6 +669,20 @@ const baseItem = { name: "T-基础物品", category: "日用", type: "CONSUMABLE
 }
 
 // ============ 清理 ============
+// ============ GET /api/locations:这个资源以前只有写方法 ============
+// 2026-12-01 补上 GET:界面取空间走的是 /api/dashboard,所以缺 GET 一直没暴露,
+// 但按 REST 用这个资源的人(脚本 / 集成)会「查不到列表」。
+{
+  const list = await call("GET", "/api/locations");
+  const rows = Array.isArray(list.body) ? list.body : null;
+  record("locations", "GET /api/locations 返回数组而不是 405", list.status === 200 && Array.isArray(rows), `status=${list.status} 类型=${Array.isArray(rows) ? "数组" : typeof list.body}`);
+  if (rows) {
+    const sample = rows[0];
+    record("locations", "空间字段够界面用(id/name/parentId/icon/color)", !sample || ["id", "name", "parentId", "icon", "color"].every((key) => key in sample), sample ? JSON.stringify(Object.keys(sample).slice(0, 8)) : "(空库)");
+    const names = rows.map((row) => row.name);
+    record("locations", "按名称升序返回(便于直接渲染)", JSON.stringify(names) === JSON.stringify([...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))), JSON.stringify(names.slice(0, 3)));
+  }
+}
 // ============ 批量永久删除(回收站「清空」) ============
 // 2026-11-30 新增的接口行为,这里钉住三条:
 //   ① 只对**已在回收站**里的物品生效;② 在用的物品拿这个接口删不动(安全栏);
