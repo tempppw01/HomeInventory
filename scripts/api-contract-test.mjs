@@ -669,6 +669,19 @@ const baseItem = { name: "T-基础物品", category: "日用", type: "CONSUMABLE
 }
 
 // ============ 清理 ============
+// ============ GET /api/shopping:同一类缺口(原来只有 POST) ============
+{
+  const list = await call("GET", "/api/shopping");
+  const rows = Array.isArray(list.body) ? list.body : null;
+  record("shopping", "GET /api/shopping 返回数组而不是 405", list.status === 200 && Array.isArray(rows), `status=${list.status}`);
+  if (rows) {
+    record("shopping", "清单字段够界面用(名称/数量/单位/状态/优先级)", rows.every((row) => ["name", "quantity", "unit", "status", "priority"].every((key) => key in row)), JSON.stringify(Object.keys(rows[0] ?? {}).slice(0, 8)));
+    // 排序契约:待采购在前(status 升序:PENDING < PURCHASED)
+    const statuses = rows.map((row) => String(row.status));
+    const sorted = [...statuses].sort();
+    record("shopping", "待采购排在已购买前面(与 dashboard 同一口径)", JSON.stringify(statuses) === JSON.stringify(sorted), JSON.stringify(statuses.slice(0, 5)));
+  }
+}
 // ============ GET /api/locations:这个资源以前只有写方法 ============
 // 2026-12-01 补上 GET:界面取空间走的是 /api/dashboard,所以缺 GET 一直没暴露,
 // 但按 REST 用这个资源的人(脚本 / 集成)会「查不到列表」。

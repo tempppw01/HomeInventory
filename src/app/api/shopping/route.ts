@@ -5,6 +5,25 @@ import { apiError, requireWritableUser } from "@/lib/api";
 import { normalizedPurchaseName } from "@/lib/shopping-list";
 import { normalizeOpId, runOnce } from "@/lib/idempotency";
 
+import { requireUser } from "@/lib/account-auth";
+import { compressedJson } from "@/lib/next-json";
+
+/**
+ * 采购清单。
+ *
+ * 由来(2026-12-01 实测):这个资源原来只有 POST —— 列表得从 /api/dashboard 里挖,
+ * 按 REST 用它的人(脚本、集成、探针)没法直接查清单。排序与 dashboard 那份保持一致:
+ * 待采购在前、优先级高的在前、新加的在前。
+ */
+export async function GET(request: NextRequest) {
+  try {
+    await requireUser();
+    const rows = await prisma.shoppingItem.findMany({ orderBy: [{ status: "asc" }, { priority: "desc" }, { createdAt: "desc" }] });
+    return compressedJson(rows, request);
+  } catch (error) {
+    return apiError(error);
+  }
+}
 export async function POST(request: NextRequest) {
   try {
     const user = await requireWritableUser();
