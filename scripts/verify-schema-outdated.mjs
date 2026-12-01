@@ -25,6 +25,34 @@ const OLD = process.env.BASE_OLD_URL || "http://127.0.0.1:3004";
 const USER = process.env.PROBE_USER || "bgs";
 const PASS = process.env.PROBE_PASS || "GuiWu-2026-Home";
 
+
+// 前置:必须有一个「模拟老库」的实例。它不在时,原来会崩在一句 ECONNREFUSED 上 —— 看不出来要准备什么。
+// 于是这里先探一次:没探到就打印**可复制**的准备步骤。注意区分两种「探不到」:
+//   · 没显式给 BASE_OLD_URL(本地随手跑)→ 跳过并说明;
+//   · 显式给了(CI、或你确认已经起了)→ 那是真失败,不能悄悄放过。
+const oldExplicit = Boolean(process.env.BASE_OLD_URL);
+{
+  let reachable = false;
+  try {
+    const response = await fetch(OLD + "/api/health", { cache: "no-store" });
+    reachable = Boolean(response);
+  } catch {
+    reachable = false;
+  }
+  if (!reachable) {
+    if (oldExplicit) {
+      console.log(`FAIL  前置:显式指定的老库实例连不上(${OLD})—— 请确认它已启动`);
+      process.exit(1);
+    }
+    console.log(`跳过:没有「模拟老库」的实例(${OLD})—— 这个套件要在「库结构比应用旧」的实例上跑。`);
+    console.log("      本地这样准备(与 CI 同一套步骤):");
+    console.log("        node scripts/make-empty-probe-db.mjs data/probe-old.db   # 或 cp 一份有数据的库");
+    console.log("        node -e \"const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/probe-old.db');for(const c of ['consumeRate','storage'])db.exec('ALTER TABLE Item DROP COLUMN '+c);db.close();\"");
+    console.log("        DATABASE_URL=file:../data/probe-old.db npm run start -- --hostname 127.0.0.1 --port 3004");
+    console.log(`      然后:BASE_URL=<健康实例> BASE_OLD_URL=${OLD} node scripts/verify-schema-outdated.mjs`);
+    process.exit(0);
+  }
+}
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push({ name, ok, detail });

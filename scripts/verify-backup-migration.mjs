@@ -19,6 +19,33 @@ const SOURCE_PASS = process.env.PROBE_PASS || "GuiWu-2026-Home";
 const TARGET_USER = process.env.TARGET_USER || "leadcheck";
 const TARGET_PASS = process.env.TARGET_PASS || process.env.PROBE_TARGET_PASS || "Lead#2026";
 
+
+// 前置:必须有一个**空的**目标实例(换机迁移才验得出「一件不少」)。
+// 连不上时原来会崩在一句 fetch failed 上;这里改成说清怎么准备,规则与 schema-outdated 一致:
+// 没显式给 TARGET_URL → 跳过并说明;显式给了 → 那是真失败。
+const targetExplicit = Boolean(process.env.TARGET_URL);
+{
+  let reachable = false;
+  try {
+    const response = await fetch(TARGET + "/api/health", { cache: "no-store" });
+    reachable = Boolean(response);
+  } catch {
+    reachable = false;
+  }
+  if (!reachable) {
+    if (targetExplicit) {
+      console.log(`FAIL  前置:显式指定的目标实例连不上(${TARGET})—— 请确认它已启动`);
+      process.exit(1);
+    }
+    console.log(`跳过:没有空的目标实例(${TARGET})—— 这个套件要把备份恢复进一个空库来核对。`);
+    console.log("      本地这样准备:");
+    console.log("        node scripts/make-empty-probe-db.mjs data/probe-target.db");
+    console.log("        DATABASE_URL=file:../data/probe-target.db npm run start -- --hostname 127.0.0.1 --port 3005");
+    console.log("        # 再在它上面建一个管理员(POST /api/auth/setup),用户名用 TARGET_USER");
+    console.log(`      然后:SOURCE_URL=<有数据的实例> TARGET_URL=${TARGET} node scripts/verify-backup-migration.mjs`);
+    process.exit(0);
+  }
+}
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push({ name, ok, detail });
