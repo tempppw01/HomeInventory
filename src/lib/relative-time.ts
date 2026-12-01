@@ -31,5 +31,8 @@ export function relativeTimeText(value: string | Date | null | undefined, now: D
   if (days === 1) return "昨天";
   if (days < 7) return `${days} 天前`;
 
+  // 超过一周给日期。**跨年必须带年份**:只写「12/20」会被读成今年,
+  // 而「上次补货」「AI 结论算于」这类字段的全部意义就是「什么时候」。
+  if (date.getFullYear() !== now.getFullYear()) return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }

@@ -71,3 +71,11 @@ test("接受字符串时间", () => {
 test("未来时间不显示负数", () => {
   assert.equal(relativeTimeText(new Date(NOW.getTime() + 5 * 60_000), NOW), "刚刚");
 });
+test("跨年的日期必须带上年份(否则「12/20」会被读成今年)", () => {
+  // 用途是「上次补货」「AI 结论算于」这类字段 —— 只写月/日会让人把它当成今年。
+  const now = new Date(2026, 10, 19, 12, 0, 0);
+  assert.equal(relativeTimeText(new Date(2025, 11, 20, 12, 0, 0), now), "2025/12/20");
+  assert.equal(relativeTimeText(new Date(2024, 0, 3, 12, 0, 0), now), "2024/1/3");
+  // 同年仍然只写月/日(不啰嗦)
+  assert.equal(relativeTimeText(new Date(2026, 9, 2, 12, 0, 0), now), "10/2");
+});
