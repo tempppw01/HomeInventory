@@ -59,7 +59,10 @@ export async function loginCookie(base, user, pass, attempts = 8) {
 
     if (!response.ok) {
       lastStatus = response.status;
-      throw new Error(`登录失败:status=${response.status}${await describeTarget(base, user)}`);
+      const hint = response.status === 401
+        ? " —— 401 通常是「这个实例上没有这个账号」:验收账号(leadcheck/viewcheck/rcvlead)由 DATABASE_URL=\"file:../data/probe-<名字>.db\" node scripts/make-probe-accounts.mjs 建进**探针库**(口令写在脚本里,所以它默认拒绝在家庭库上建)"
+        : "";
+      throw new Error(`登录失败:status=${response.status}${await describeTarget(base, user)}${hint}`);
     }
 
     const cookie = (response.headers.getSetCookie?.() ?? []).map((entry) => entry.split(";")[0]).join("; ");

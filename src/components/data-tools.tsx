@@ -178,9 +178,11 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
                 onClick={() => void removeMember(member)}
                 aria-label={`移除成员「${member.name}」`}
                 title="移除这个成员"
-                className="ml-1 inline-grid size-5 place-items-center rounded-full align-middle"
+                className="-my-1.5 ml-1 inline-grid size-11 shrink-0 place-items-center rounded-full align-middle md:size-10"
               >
-                <X size={12} />
+                <span aria-hidden className="grid size-5 place-items-center rounded-full" style={{ background: "color-mix(in srgb, var(--member-ink) 18%, transparent)" }}>
+                  <X size={12} />
+                </span>
               </button>
             )}
           </span>)}
