@@ -285,7 +285,9 @@ export function ItemCard({ item, onEdit, onOpenDetail, onImageUpload, onDuplicat
   const isMedicine = isMedicineCategory(item.category);
   const showRemaining = !compact && isLiquidConsumable(item) && onRemainingChange;
   // 「用掉一个」只对按个数消耗的消耗品有意义:液体交给右侧滑块。
-  const canConsumeOne = !compact && !readOnly && item.type === "CONSUMABLE" && !isLiquidConsumable(item) && Boolean(onConsume);
+  // 库存 0 就不要这颗按钮:app-provider 里对 0 库存是静默 return(点了毫无反应),
+  // 而「已用完」列表里全是 0 库存的物品 —— 实测每件都挂着「用掉 1 X」,点了什么都不发生。
+  const canConsumeOne = !compact && !readOnly && item.type === "CONSUMABLE" && !isLiquidConsumable(item) && item.quantity > 0 && Boolean(onConsume);
   // 临期窗口跟用户设置走:此前这里硬编码 30 天,和提醒中心的「提前 N 天」是两套标准
   const expiryWindowDays = useContext(ExpiryWindowContext);
   const expiryStatus = expiryStatusFor(item.expiryDate, undefined, expiryWindowDays);

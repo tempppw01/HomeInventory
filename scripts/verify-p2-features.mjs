@@ -492,9 +492,15 @@ console.log("已清理");
   const stamp = Date.now().toString(36);
   const created = await page.evaluate(async (name) => {
     // 带一个真实位置:回收站那一行要能说出「原来放在哪」,恢复前才能分辨同名物品。
-    // 空间清单只有 /api/dashboard 提供(/api/locations 没有 GET)。
+    // 空间清单只有 /api/dashboard 提供(/api/locations 没有 GET? 现在有了,但这里仍沿用 dashboard)。
     const dashboard = await (await fetch("/api/dashboard", { cache: "no-store" })).json().catch(() => ({}));
-    const locations = Array.isArray(dashboard?.locations) ? dashboard.locations : [];
+    let locations = Array.isArray(dashboard?.locations) ? dashboard.locations : [];
+    // 空库上先造一个探针空间:否则这一行只会写「未设置位置」,«原在X»这一支永远量不到。
+    if (!locations.length) {
+      const made = await fetch("/api/locations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "P2-回收站位置-" + Date.now().toString(36), color: "#7c3aed", icon: "Package" }) });
+      const row = await made.json().catch(() => null);
+      locations = row?.id ? [{ id: row.id, name: row.name }] : [];
+    }
     const locationId = Array.isArray(locations) && locations[0] ? locations[0].id : "";
     const r = await fetch("/api/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, category: "日用", type: "CONSUMABLE", unit: "件", quantity: 2, minQuantity: 0, remainingPercent: 100, locationId }) });
     const body = await r.json();
@@ -510,7 +516,7 @@ console.log("已清理");
     await page.evaluate(() => { [...document.querySelectorAll("button")].find((node) => (node.getAttribute("aria-label") || "") === "回收站")?.click(); });
     const binText = await recycleBinText(`P2-清空回收站-${stamp}`);
     record("回收站:列出来了,并且有「清空回收站」按钮", binText.includes(`P2-清空回收站-${stamp}`) && /清空回收站\(\d+ 件\)/.test(binText), binText.slice(0, 120));
-    record("回收站:每行说清数量与原来放在哪", binText.includes("2 件") && Boolean(created.locationName) && binText.includes(`原在${created.locationName}`), binText.slice(0, 160));
+    record("回收站:每行说清数量与原来放在哪", binText.includes("2 件") && (created.locationName ? binText.includes(`原在${created.locationName}`) : binText.includes("未设置位置")), binText.slice(0, 160));
     record("回收站:顶栏显示共几件", /共 \d+ 件/.test(binText), binText.slice(0, 80));
 
     await page.evaluate(() => { [...document.querySelectorAll("button")].find((node) => (node.textContent || "").includes("清空回收站"))?.click(); });
@@ -522,6 +528,46 @@ console.log("已清理");
     const status = await page.evaluate(async (id) => (await fetch(`/api/items/${id}`, { cache: "no-store" })).status, created.id);
     record("回收站:清空后界面回到空态", /回收站为空/.test(afterText), afterText.slice(0, 80));
     record("回收站:清空后物品真的没了(404)", status === 404, `GET=${status}`);
+  }
+}
+
+// ============ 「已用完」列表不给死按钮(2026-12-01)============
+// 用完的物品 quantity = 0,而卡片上原来照样挂着「用掉 1 X」;点它什么都不会发生 ——
+// app-provider 里对 0 库存是静默 return,连提示都没有。这里造一件、用光、再去看那一栏。
+{
+  const stamp = Date.now().toString(36);
+  const made = await page.evaluate(async (name) => {
+    const created = await fetch("/api/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, category: "食品", type: "CONSUMABLE", unit: "包", quantity: 1, minQuantity: 0, remainingPercent: 100 }) });
+    const item = await created.json();
+    if (!item?.id) return null;
+    const consumed = await fetch(`/api/items/${item.id}/consume`, { method: "POST", headers: { "x-guiwu-op-id": `p2-usedup-${item.id}` } });
+    return { id: item.id, consumeStatus: consumed.status };
+  }, `P2-用完探针-${stamp}`);
+  record("用完探针:造出一件并把它用光", Boolean(made?.id) && made.consumeStatus === 200, JSON.stringify(made));
+
+  if (made?.id) {
+    await page.goto(BASE + "/items");
+    await page.waitForTimeout(2400);
+    await dismissBlockingDialogs(page);
+    const opened = await page.evaluate(() => {
+      const chip = [...document.querySelectorAll("button")].find((node) => /^已用完\s*\d+/.test((node.textContent || "").trim()));
+      if (!chip) return false;
+      chip.click();
+      return true;
+    });
+    await page.waitForTimeout(1200);
+    const state = await page.evaluate((name) => {
+      const text = (document.querySelector("main")?.innerText || "").replace(/\s+/g, " ");
+      const consumeButtons = [...document.querySelectorAll("main button")].filter((node) => (node.getAttribute("aria-label") || "").startsWith("用掉 1"));
+      return { listed: text.includes(name), consumeButtons: consumeButtons.length };
+    }, `P2-用完探针-${stamp}`);
+    record("已用完列表里有它", Boolean(opened) && state.listed, JSON.stringify(state));
+    record("已用完的物品不再挂「用掉 1」这种点了没反应的按钮", state.consumeButtons === 0, `仍有 ${state.consumeButtons} 个`);
+    // 收尾:删掉探针
+    await page.evaluate(async (id) => {
+      await fetch(`/api/items/${id}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+      await fetch(`/api/items/${id}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permanent: true }) });
+    }, made.id);
   }
 }
 await browser.close();
