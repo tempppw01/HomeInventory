@@ -662,7 +662,7 @@ const login = async (page, reducedMotion = "no-preference") => {
     }
     return list;
   });
-  check("设置页无明显小目标(<40px 控件 ≤1)", small.length <= 1, JSON.stringify(small));
+  check("设置页没有 <40px 的控件(一个都不放过)", small.length === 0, JSON.stringify(small));
 
   await context.close();
 }
