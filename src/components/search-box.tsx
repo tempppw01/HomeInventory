@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { Search, ChevronRight, Package } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import type { Item } from "@/types";
 import { matchesSearch } from "@/lib/item-search";
 import { SearchHistory, saveSearchHistory, clearSearchHistory } from "./search-history";
@@ -26,6 +26,17 @@ export function SearchBox({
   const [activeIndex, setActiveIndex] = useState(0);
   const [showHistory, setShowHistory] = useState(false);
   const [historyHasEntries, setHistoryHasEntries] = useState(false);
+  // 有没有历史必须由本组件自己查:先前只有 SearchHistory 挂载后才会回调这个标记,
+  // 而它只在标记为真时才挂载 —— 死循环,「最近搜索」于是永远不显示。
+  const refreshHistoryFlag = useCallback(async () => {
+    try {
+      const response = await fetch("/api/search-history", { cache: "no-store" });
+      const rows = await response.json();
+      setHistoryHasEntries(Array.isArray(rows) && rows.length > 0);
+    } catch {
+      setHistoryHasEntries(false);
+    }
+  }, []);
   const listId = useId();
 
   // Empty query is not a query: it used to expand into "the first 6 items in the
@@ -47,7 +58,7 @@ export function SearchBox({
   const handleSelect = (item: Item) => {
     onSelect(item);
     closePopover();
-    saveSearchHistory(item.name);
+    void saveSearchHistory(item.name).then(() => setHistoryHasEntries(true));
   };
 
   const handleHistorySelect = (query: string) => {
@@ -92,6 +103,7 @@ export function SearchBox({
         onFocus={() => {
           setOpen(true);
           setShowHistory(!value);
+          void refreshHistoryFlag();
           onFocus?.();
         }}
         onKeyDown={(event) => {

@@ -79,6 +79,38 @@ await dismissBlockingDialogs(page);
   }
 }
 
+// ---------- 2.5 有搜索历史时:必须真的显示(守的是那个「永远不显示」的死循环)----------
+// 2026-12-01 实测:面板的显示条件依赖一个「有没有历史」的标记,而那个标记只能由面板挂载后的
+// 回调设置 —— 面板又只在标记为真时挂载。结果库里明明有历史,聚焦搜索框却什么都不出现。
+{
+  await page.evaluate(async () => {
+    await fetch("/api/search-history", { method: "DELETE" });
+    for (const query of ["空态探针甲", "空态探针乙"]) {
+      await fetch("/api/search-history", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query }) });
+    }
+  });
+  await page.goto(BASE);
+  await page.waitForTimeout(2200);
+  await dismissBlockingDialogs(page);
+  const historyInput = page.locator('input[type="search"], input[placeholder*="搜索"]').first();
+  if ((await historyInput.count()) > 0) {
+    await historyInput.click();
+    let panelText = "";
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      panelText = await page.evaluate(() => {
+        const label = [...document.querySelectorAll("span")].find((node) => (node.textContent || "").trim() === "最近搜索");
+        return label ? (label.closest("div")?.parentElement?.innerText || "").replace(/\s+/g, " ") : "";
+      });
+      if (panelText) break;
+      await page.waitForTimeout(250);
+    }
+    check("有搜索历史时会显示「最近搜索」并列出内容", /最近搜索/.test(panelText) && /空态探针甲/.test(panelText), panelText.slice(0, 120));
+  }
+  // 收尾:清掉探针历史,别留给后面的用例
+  await page.evaluate(async () => { await fetch("/api/search-history", { method: "DELETE" }); });
+  await page.keyboard.press("Escape");
+}
+
 // ---------- ③ 提醒中心:数据为空时才出现的空状态 ----------
 {
   await page.goto(BASE);

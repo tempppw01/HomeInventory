@@ -375,18 +375,30 @@ for (let i = 0; i < 5; i += 1) {
     const cardReady = await waitForAsyncCards(page);
     check("首页 AI 建议卡片已渲染(触摸目标检查没有空跑)", cardReady, `ready=${cardReady}`);
 
-    // 忽略按钮是绝对定位到右上角的(为了给正文腾出宽度),必须确认它没有压住文字。
-    const overlap = await page.evaluate(() => {
-      const li = document.querySelector('[aria-label="AI 本周建议"] li');
-      if (!li) return null;
+    // 忽略按钮是绝对定位到右上角的(为了给正文腾出宽度),必须确认它没有压住文字 ——
+    // 但**只有真的列出了建议才量得到**。AI 上游挂了(卡片显示「暂时无法更新」+ 错误 + 重试)
+    // 或建议全被忽略时,列表里没有行,这时不能把 overlap=null 记成一条红。
+    // 2026-12-01 实测:本机 AI 上游返回 401,卡片进入错误态,这条检查于是持续假红 ——
+    // 报的是「忽略按钮压住正文」,实际什么都没量到。
+    const cardState = await page.evaluate(() => {
+      const card = document.querySelector('[aria-label="AI 本周建议"]');
+      if (!card) return { rows: -1, text: "" };
+      const text = (card.innerText || "").replace(/\s+/g, " ");
+      const li = card.querySelector("li");
+      if (!li) return { rows: 0, text: text.slice(0, 120) };
       const dismiss = li.querySelector('button[aria-label^="忽略这条建议"]');
-      const textNode = li.querySelector('b')?.parentElement;
-      if (!dismiss || !textNode) return null;
+      const textNode = li.querySelector("b")?.parentElement;
+      if (!dismiss || !textNode) return { rows: 1, overlap: undefined, text: "缺少忽略按钮或正文节点" };
       const d = dismiss.getBoundingClientRect();
       const t = textNode.getBoundingClientRect();
-      return !(d.right < t.left || d.left > t.right || d.bottom < t.top || d.top > t.bottom);
+      return { rows: 1, overlap: !(d.right < t.left || d.left > t.right || d.bottom < t.top || d.top > t.bottom) };
     });
-    check("建议的忽略按钮不压住正文", overlap === false, `overlap=${overlap}`);
+    if (cardState.rows === 1) {
+      check("建议的忽略按钮不压住正文", cardState.overlap === false, `overlap=${cardState.overlap}`);
+    } else {
+      // 没有建议时量不到重叠,但**卡片必须说清自己为什么没有内容**(错误要能看懂、要有重试或说明)。
+      check("卡片暂时没有建议时,给出了明确的状态而不是空白", /暂时无法更新|更新失败|收起来了|还没有|去设置|没有可用/.test(cardState.text), cardState.text || "(卡片里没有任何文字)");
+    }
   }
 }
 
