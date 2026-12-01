@@ -70,7 +70,12 @@ if (!configured) {
   const probe = await call("GET", "/api/ai/insights?force=1");
   const unreachable = probe.status === 502 && /连不上 AI 接口/.test(String(probe.json?.error ?? ""));
   if (!unreachable) {
-    skip("上游连不上的文案(502)", `这个实例的 AI 可用(insights=${probe.status}),为避免真花钱跳过`);
+    // 跳过时要说清**真实原因**。原来一律写「这个实例的 AI 可用」,可实测本机是
+    // 「Key 过期 → 上游 401 → 这里 502」—— 看到「AI 可用」会让人以为这块没问题。
+    const reason = probe.status === 502
+      ? "上游不是「连不上」而是别的失败:" + String(probe.json?.error ?? "").slice(0, 80)
+      : "这个实例的 AI 能正常出结论(insights=" + probe.status + ")";
+    skip("上游连不上的文案(502)", reason + ";这一项要在「AI 指向不可达地址」的实例上测");
   } else {
     const chat = await call("POST", "/api/ai/chat", { messages: [{ role: "user", content: "你好" }] });
     check("本周建议:连不上上游时是 502 且说明检查接口地址", probe.status === 502 && /连不上 AI 接口/.test(String(probe.json?.error ?? "")), `status=${probe.status} ${String(probe.json?.error ?? "").slice(0, 90)}`);

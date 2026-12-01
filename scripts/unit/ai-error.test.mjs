@@ -72,18 +72,23 @@ test("详情过长要截断(避免把整页响应塞进界面)", () => {
   assert.equal(detail.length, 400);
 });
 
-test("没有路由再自己拼失败文案(否则又会把上游详情丢掉)", () => {
-  // 这次修的就是这件事:批量识别与 AI 助手各自写着 `AI 接口请求失败(${status})`,
-  // 把上游给的原因整个扔掉。文案只允许来自 providerFailure。
+test("调用上游的 AI 路由都把报错交给 providerFailure,不自己拼状态码文案", () => {
+  // 起因:批量识别与 AI 助手各自写着 `AI 接口请求失败(${status})`,把上游给的原因整个扔掉。
+  // 2026-12-01 又抓到一处同类的:**本周建议**写的是「AI 接口错误(401)」——
+  // 上游明明回了「invalid api key」,用户却只看到一句状态码,不知道要去改 Key。
+  // 所以这条守卫改成两条:必须用 providerFailure(或它的 providerErrorDetail 带出详情),
+  // 且不许出现自己拼的状态码文案。
   const routes = [
     "src/app/api/ai/batch-identify/route.ts",
     "src/app/api/ai/chat/route.ts",
     "src/app/api/ai/analyze-item/route.ts",
+    "src/app/api/ai/insights/route.ts",
     "src/app/api/settings/ai/models/route.ts",
   ];
   for (const route of routes) {
     const text = readFileSync(route, "utf8");
-    assert.doesNotMatch(text, /`AI 接口请求失败/, `${route} 又自己拼了失败文案 —— 应改用 providerFailure`);
+    assert.match(text, /providerFailure\(|providerErrorDetail\(/, `${route} 没把上游报错交给统一解读`);
+    assert.doesNotMatch(text, /`AI 接口(请求失败|错误)\(\$\{/, `${route} 又自己拼了带状态码的失败文案 —— 应改用 providerFailure`);
   }
 });
 test("网络层连不上的识别与文案:要能照做,不能只说「失败了」", () => {

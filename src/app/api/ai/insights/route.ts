@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { apiError } from "@/lib/api";
 import { requireUser } from "@/lib/account-auth";
 import { aiFetch, chatCompletionsUrl, getAiConfig } from "@/lib/ai";
+import { providerErrorDetail, providerFailure } from "@/lib/ai-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { restockForecast } from "@/lib/item-forecast";
 import { matchInsightItem } from "@/lib/insight-item-match";
@@ -141,19 +142,24 @@ export async function GET(request: Request) {
       body: JSON.stringify({ model: config.model, temperature: 0.4, messages: [{ role: "user", content: prompt }] }),
     }, { attempts: 2, timeoutMs: 40000 });
 
-    if (!response.ok) return NextResponse.json({ error: `AI 接口错误(${response.status})` }, { status: 502 });
+    // 上游非 2xx:交给 providerFailure 解读 —— 它会按状态码给出可操作的中文
+    // (401 → Key 无效或已过期,去设置里重填;429 → 上游限流,过会儿再试……),
+    // 并把上游原文带上。此前这里自己拼「AI 接口错误(N)」,详情全丢,用户不知道要改什么。
     const raw = await response.text();
+    if (!response.ok) return NextResponse.json({ error: providerFailure(response.status, raw) }, { status: 502 });
     let content = "";
     try {
       const parsed = JSON.parse(raw) as { choices?: Array<{ message?: { content?: unknown } }> };
       const value = parsed.choices?.[0]?.message?.content;
       content = typeof value === "string" ? value : Array.isArray(value) ? value.map((part) => (typeof part === "object" && part && "text" in part ? String((part as { text?: unknown }).text ?? "") : "")).join("") : "";
     } catch {
-      return NextResponse.json({ error: "AI 返回了非 JSON 响应" }, { status: 502 });
+      return NextResponse.json({ error: `AI 接口返回了非 JSON 响应:${providerErrorDetail(raw)}` }, { status: 502 });
     }
 
+    if (!content.trim()) return NextResponse.json({ error: "AI 没有返回任何内容(上游响应里没有可用的 message.content),稍后再试" }, { status: 502 });
     const parsedInsight = parseInsights(content);
-    if (!parsedInsight) return NextResponse.json({ error: "AI 没给出可用建议,稍后再试" }, { status: 502 });
+    // 内容有、但里面没有能用的建议:把模型原话带上一点,便于判断是模型不听话还是数据不够。
+    if (!parsedInsight) return NextResponse.json({ error: `AI 没给出可用建议(返回内容:${content.replace(/\s+/g, " ").slice(0, 120)})` }, { status: 502 });
 
     // 把每条建议绑到具体物品上,并按库存状态给出可执行动作。
     // 只有建议文案唯一包含一件物品的完整名称时才绑定,避免同名重叠或泛词造成误操作。
@@ -165,7 +171,6 @@ export async function GET(request: Request) {
       const urgent = forecastIds.has(hit.id) || (hit.minQuantity > 0 && hit.quantity <= hit.minQuantity);
       return { ...insight, itemId: hit.id, itemName: hit.name, kind: (canRestock && urgent ? "restock" : "open") as "restock" | "open" };
     });
-    if (!parsedInsight) return NextResponse.json({ error: "AI 没给出可用建议,稍后再试" }, { status: 502 });
 
     const payload: Payload = {
       headline: parsedInsight.headline,
