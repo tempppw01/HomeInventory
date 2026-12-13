@@ -156,31 +156,31 @@
   --z-toast: 100;
   /* 温和家居风:暖奶油底、陶土强调色、鼠尾草辅助色,阴影带暖调。 */
   color-scheme: light;
-  --background: #f7f2ea;
-  --surface: rgba(255, 253, 249, 0.94);
-  --surface-solid: #fffdf9;
-  --surface-soft: #f1e9dd;
-  --foreground: #2a231d;
-  --muted: #6f6255;
-  --border: rgba(84, 62, 40, 0.13);
-  --primary: #a44a26;
+  --background: #f5f2ee;
+  --surface: rgba(255, 255, 255, 0.94);
+  --surface-solid: #ffffff;
+  --surface-soft: #f0eeeb;
+  --foreground: #25211e;
+  --muted: #6d6762;
+  --border: rgba(58, 48, 40, 0.14);
+  --primary: #a94f2b;
   --on-primary: #ffffff;
-  --primary-strong: #8f3f21;
-  --primary-soft: #f8e5d8;
-  --success: #3a7153;
-  --success-soft: #e4efe7;
-  --warning: #8f5c14;
+  --primary-strong: #873d22;
+  --primary-soft: #f8e6dd;
+  --success: #3d7657;
+  --success-soft: #e3efe8;
+  --warning: #8a5a18;
   /* 淡底色上的文字色。--warning / --danger 直接当文字压在 14~16% 的混色底上时只有
      4.4:1 左右(axe 实测 4.45 / 4.41),达不到 AA 的 4.5 —— 所以底色淡的地方用这一对深色。 */
   --warning-strong: #6d4509;
   --warning-soft: #f9eed9;
   --danger: #b4443f;
   --danger-strong: #8f342f;
-  --shadow: 0 14px 34px rgba(74, 50, 30, 0.07);
-  --shadow-sm: 0 3px 12px rgba(74, 50, 30, 0.05);
-  --shadow-lg: 0 20px 40px rgba(74, 50, 30, 0.14);
-  --shadow-lift-1: 0 1px 2px rgba(74, 50, 30, 0.06);
-  --shadow-lift-2: 0 14px 28px -18px rgba(74, 50, 30, 0.34);
+  --shadow: 0 12px 32px rgba(44, 35, 28, 0.08);
+  --shadow-sm: 0 2px 10px rgba(44, 35, 28, 0.06);
+  --shadow-lg: 0 18px 44px rgba(44, 35, 28, 0.16);
+  --shadow-lift-1: 0 1px 2px rgba(44, 35, 28, 0.06);
+  --shadow-lift-2: 0 12px 26px -18px rgba(44, 35, 28, 0.28);
   --shadow-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.6);
   --shadow-primary: 0 1px 2px color-mix(in srgb, var(--primary) 24%, transparent), 0 12px 24px -14px color-mix(in srgb, var(--primary) 58%, transparent);
   --shadow-primary-hover: 0 2px 5px color-mix(in srgb, var(--primary) 26%, transparent), 0 18px 30px -14px color-mix(in srgb, var(--primary) 70%, transparent);
@@ -191,10 +191,10 @@
   --selection-bg: color-mix(in srgb, var(--primary) 22%, transparent);
   --brand-accent: #b5793a;
   --brand-sage: #5f7f6a;
-  --brand-panel: #f3ece0;
-  --brand-panel-ink: #2a231d;
-  --brand-muted: #6d6353;
-  --brand-line: rgba(43, 36, 25, 0.22);
+  --brand-panel: #ded8ce;
+  --brand-panel-ink: #ffffff;
+  --brand-muted: rgba(255, 255, 255, 0.86);
+  --brand-line: rgba(255, 255, 255, 0.72);
 }
 
 [data-theme="dark"] {
@@ -280,7 +280,7 @@ html { background: var(--background); scroll-behavior: smooth; scrollbar-width: 
 body {
   margin: 0;
   /* 渐变与底色分开写:合在 background 简写里再叠 transition 会让深色→浅色的变量更新卡住。 */
-  background-image: radial-gradient(ellipse at 90% 0%, color-mix(in srgb, var(--primary-soft) 52%, transparent), transparent 34rem);
+  background-image: radial-gradient(ellipse at 90% 0%, color-mix(in srgb, var(--primary-soft) 48%, transparent), transparent 34rem);
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
@@ -462,11 +462,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* Sign-in screen: a calm home panel beside the account form. */
 @layer components {
   .auth-shell { display: grid; min-height: 100dvh; background: var(--background); }
-.auth-brand { position: relative; display: none; overflow: hidden; background: var(--brand-panel); color: var(--brand-panel-ink); }
+  .auth-brand { position: relative; display: none; overflow: hidden; background: var(--brand-panel) url('/living-room.webp') center / cover no-repeat; color: var(--brand-panel-ink); }
+  .auth-brand::before { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(18, 16, 14, .7), rgba(18, 16, 14, .22) 72%, rgba(18, 16, 14, .08)); content: ""; }
+  .auth-brand::after { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(18, 16, 14, .62), transparent 42%); content: ""; }
 .auth-brand-inner { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100%; padding: 3rem clamp(2rem, 4vw, 3.5rem); }
-.auth-brand .muted { color: var(--brand-muted); }
+  .auth-brand .muted { color: var(--brand-muted); }
 .auth-panel { display: flex; align-items: center; justify-content: center; padding: 2rem 1.25rem; }
-.auth-artwork { position: absolute; right: 1.5rem; bottom: 1.25rem; width: 16rem; height: auto; opacity: .45; pointer-events: none; }
+  .auth-artwork { position: absolute; right: 1.5rem; bottom: 1.25rem; width: 16rem; height: auto; opacity: .28; pointer-events: none; }
 @media (min-width: 1024px) {
   .auth-shell { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
   .auth-brand { display: block; }
@@ -479,6 +481,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
    are the same system at two sizes instead of two nearly-equal hand-tuned sets. */
 @media (min-width: 768px) {
   :root { --page-padding-x: var(--space-8); --page-padding-y: var(--space-5); --page-section-gap: var(--space-6); }
+  .ds-page-shell { max-width: 1440px; }
 }
 
 @media (min-width: 1280px) {
@@ -616,6 +619,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .icon-action, .ds-icon-button { width: 2.75rem; height: 2.75rem; min-width: 2.75rem; min-height: 2.75rem; }
   .browse-rail-item[data-active="true"] { border-color: color-mix(in srgb, var(--primary) 22%, var(--border)); }
   }
+}
+
+@media (max-width: 520px) {
+  .ds-page-header { align-items: flex-start; flex-direction: column; }
+  .ds-page-header > :last-child { width: 100%; }
+  .ds-page-header > :last-child > * { width: 100%; justify-content: center; }
+  .auth-panel { align-items: flex-start; padding-top: 1.5rem; }
 }
 @layer components {
   @media (min-width: 768px) { .mobile-only { display: none !important; } }
