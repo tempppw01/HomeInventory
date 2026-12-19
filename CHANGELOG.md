@@ -3,6 +3,12 @@
 本项目的重要变更都记录在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [v0.1.177] - 2026-12-19
+
+- 修复上一轮发版说明长度不足导致的版本一致性检查失败。
+- 延续物品与采购分区导航、数量徽标、空间分页和常用空间模板。
+- 物品页仍保留卡片、照片墙、表格、到期轴等展示方式，移动端控件继续遵循紧凑且可触达的布局。
+
 ## [v0.1.176] - 2026-12-19
 
 - 物品页增加「家中物品 / 待采购」分区导航与数量徽标，避免库存和采购混在同一视觉层级。
@@ -6634,4 +6640,5 @@ if (expired.length) return `有 ${expired.length} 件已经过期,建议先处�
 [v0.0.9]: https://github.com/tempppw01/HomeInventory/compare/v0.0.8...v0.0.9
 [v0.0.8]: https://github.com/tempppw01/HomeInventory/compare/v0.0.7...v0.0.8
 [v0.0.7]: https://github.com/tempppw01/HomeInventory/releases/tag/v0.0.7
+
 
