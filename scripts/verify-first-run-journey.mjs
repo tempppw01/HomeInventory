@@ -59,7 +59,7 @@ for (const location of dashboard0.json?.locations ?? []) await api("DELETE", `/a
 const emptied = await api("GET", "/api/dashboard", null);
 check("前置:库已清空(否则这一套测的不是「从 0 开始」)", (emptied.json?.items ?? []).length === 0 && (emptied.json?.locations ?? []).length === 0 && (emptied.json?.shopping ?? []).length === 0, `物品=${(emptied.json?.items ?? []).length} 空间=${(emptied.json?.locations ?? []).length} 采购=${(emptied.json?.shopping ?? []).length}`);
 
-/** 让「欢迎使用」引导重新出现 */
+/** 清除旧标记，验证首次进入 */
 const openGuide = async () => {
   await page.evaluate((key) => localStorage.removeItem(key), SEEN_KEY);
   await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
@@ -73,9 +73,9 @@ const emptyHead = await page.evaluate(() => (document.querySelector("main")?.inn
 check("空库首屏引导新人「先录入第一件物品」", /先录入家里的第一件物品|录入第一件/.test(emptyHead), emptyHead.slice(0, 120));
 check("空库首屏的「最近更新」有专门的空状态文案(不是空白一片)", /还没有物品|录入第一件物品后/.test(emptyHead), emptyHead.slice(0, 160));
 
-// ---------- 2 从引导进入录入,并真的存下第一件物品 ----------
-const guideToForm = page.locator('[role="dialog"][aria-label="欢迎使用"] button').filter({ hasText: "录入一件物品" }).first();
-check("引导里有「录入一件物品」入口", (await guideToForm.count()) > 0, "没找到入口");
+// ---------- 2 从概览进入录入,并真的存下第一件物品 ----------
+const guideToForm = page.locator('header button[aria-label="录入物品"]:visible').first();
+check("顶部有直接录入入口", await guideToForm.isVisible(), "没找到入口");
 await guideToForm.click({ timeout: 6000 }).catch(() => {});
 await page.waitForTimeout(1300);
 
@@ -89,7 +89,7 @@ const locationOptions = await dialog.evaluate((node) => {
 });
 check("空库时「存放位置」提供就地新建(不用先离开弹窗去建空间)", Boolean(locationOptions) && locationOptions.some((text) => text.includes("新建")), JSON.stringify(locationOptions));
 
-await dialog.locator('input').first().fill("第一袋大米");
+await dialog.getByPlaceholder(/直接输入名称/).fill("第一袋大米");
 await page.waitForTimeout(400);
 await dialog.locator('button:has-text("快速保存")').first().click({ timeout: 8000 }).catch(() => {});
 await page.waitForTimeout(2600);
