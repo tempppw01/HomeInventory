@@ -9,7 +9,7 @@ type Report = Record<Key, number> & {
   preview: boolean;
   updatedLocations: number;
   updatedPreferences: number;
-  duplicated: { total: number };
+  duplicated: { total: number; examples: { collection: Key; name: string | null }[] };
   skipped: { total: number; examples: { collection: Key; row: number; reason: string }[] };
   truncated: Partial<Record<Key, number>>;
   truncatedTotal: number;
@@ -63,6 +63,10 @@ export function RestoreDialog({ source, onClose, onDone }: { source: { name: str
         </table>
         <div className="rounded-xl bg-[var(--surface-soft)] p-3 text-xs leading-5">
           跳过重复 {report.duplicated.total} 条，格式错误 {report.skipped.total} 条，超限 {report.truncatedTotal} 条
+          {report.duplicated.examples.length > 0 && <details className="mt-1">
+            <summary className="cursor-pointer font-semibold">查看重复记录（最多 10 条）</summary>
+            {report.duplicated.examples.map((row, index) => <div className="break-all" key={index}>{labels[row.collection]} · {row.name || "未命名"}</div>)}
+          </details>}
           {report.skipped.examples.map(row => <div key={row.collection + row.row}>{labels[row.collection]}第 {row.row} 行 · {row.reason}</div>)}
           {report.photos && <div><ImageIcon className="mr-1 inline" size={14} />图片引用 {report.photos.referenced} 个，本地不可用 {report.photos.missing} 个，未检查 {report.photos.unchecked} 个</div>}
         </div>
