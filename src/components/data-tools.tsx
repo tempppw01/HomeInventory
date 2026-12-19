@@ -22,7 +22,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
   const [serverFile, setServerFile] = useState("");
   // 自动备份状态:界面上要能看出它有没有在跑(此前完全没有显示)。
   // `database` 是**本库指纹**:文件名里的 6 位十六进制就是它,界面据此把「本机 / 另一份库」标清楚。
-  const [autoBackup, setAutoBackup] = useState<{ lastAutoBackupAt: string | null; keep: number; files: number; fileNames?: string[]; database?: string | null; fileOrigins?: Record<string, string | null>; stale: boolean } | null>(null);
+  const [autoBackup, setAutoBackup] = useState<{ lastArchiveAt?: string | null; lastAutoBackupAt: string | null; keep: number; files: number; fileNames?: string[]; database?: string | null; fileOrigins?: Record<string, string | null>; stale: boolean } | null>(null);
   const load = useCallback(() => {
     fetch("/api/members").then((r) => r.json()).then(setMembers).catch(() => undefined);
     fetch("/api/activity").then((r) => {
@@ -190,6 +190,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
           : autoBackup.lastAutoBackupAt
             ? `上次成功:${new Date(autoBackup.lastAutoBackupAt).toLocaleString("zh-CN")};目录里现有 ${autoBackup.files} 份。`
             : "还没有成功执行过。请确认服务端 data/backups 目录可写。"}
+        {autoBackup && <span className="mt-2 block">加密迁移包 · {autoBackup.lastArchiveAt ? "上次通过校验 " + new Date(autoBackup.lastArchiveAt).toLocaleString("zh-CN") : "未收到独立调度的成功记录"}。网页自动备份仅保存明文 JSON，不含照片文件。</span>}
         {autoBackupStale ? " 已经超过两天没有成功备份,点上面的「导出完整备份」先手动存一份。" : ""}
       </p>
       </>}

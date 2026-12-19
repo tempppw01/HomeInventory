@@ -23,3 +23,6 @@ output/
 /data/uploads/
 # Prisma 以 schema 为基准解析相对路径,临时库可能落在 prisma/data 下
 /prisma/data/
+
+*.gw
+*.gw.partial

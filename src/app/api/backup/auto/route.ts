@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "@/lib/prisma";
 import { apiError, requireAdminUser } from "@/lib/api";
@@ -15,7 +15,10 @@ export async function GET() {
     await requireAdminUser();
     const preference = await prisma.householdPreference.findUnique({ where: { id: "default" } });
     const files = await listBackupFiles();
+    const marker = path.join(backupDir(), "archive-" + currentDatabaseFingerprint() + ".txt");
+    const verified = await readFile(marker, "utf8").catch(() => "");
     return NextResponse.json({
+      lastArchiveAt: Number.isFinite(Date.parse(verified)) ? new Date(verified).toISOString() : null,
       lastAutoBackupAt: preference?.lastAutoBackupAt ?? null,
       keep: BACKUP_KEEP,
       files: files.length,
