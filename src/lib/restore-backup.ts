@@ -75,6 +75,14 @@ export async function restoreBackup(request: NextRequest, userId: string, previe
     // 逐行处理几千行时,Prisma 交互式事务的默认上限(5 秒)远远不够 —— 大备份会直接 P2028。
     // 这里放宽到 2 分钟,并把等待连接的时间也放宽(默认 2 秒)。
 
+    function span(rows: unknown, field: string) {
+      if (!Array.isArray(rows)) return "无日期";
+      const dates = rows.map(row => row?.[field]).filter((v): v is string =>
+        typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) && Number.isFinite(Date.parse(v))
+      ).map(v => v.slice(0, 10)).sort();
+      return !dates.length ? "无日期" : dates[0] === dates.at(-1) ? dates[0] : dates[0] + " 至 " + dates.at(-1);
+    }
+    const ranges = [["采购日期", span(body.priceRecords, "purchasedAt")], ["物品到期日", span(body.items, "expiryDate")], ["任务日期", span(body.tasks, "nextDueAt")]];
     const photos = preview ? await inspectPhotos([...body.items?.slice(0, RESTORE_LIMITS.items) ?? [], ...body.locations?.slice(0, RESTORE_LIMITS.locations) ?? []], await getOssConfig()) : null;
     // 演练走同一个事务。只在 Prisma 确认回滚后返回报告。
     class PreviewRollback extends Error {
@@ -319,7 +327,7 @@ export async function restoreBackup(request: NextRequest, userId: string, previe
       for (const [collection, count] of Object.entries(truncated)) notImported[collection] = count;
       await tx.activityLog.create({ data: { action: "BACKUP_RESTORE", userId, detail: `合并恢复:${items} 件物品、${locations} 个空间、${shopping} 条采购、${priceRecords} 条价格记录、${members} 位成员` } });
       const report = {
-        preview, photos, updatedLocations, updatedPreferences,
+        preview, ranges, photos, updatedLocations, updatedPreferences,
         locations, items, shopping, priceRecords, members, activities, tasks, audits, preferences,
         notImported,
         // 超过单次上限而没恢复的条数(按类别);truncatedTotal 为 0 才代表备份里每一行都处理过了。
