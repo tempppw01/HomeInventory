@@ -788,6 +788,7 @@ body:has([role="dialog"][aria-modal="true"]) .assistant-fab {
 .view-picker button {min-width:36px;justify-content:center;font-size:12px}
 @media(max-width:1000px){.view-picker button span {display:none}.view-picker button {min-height:38px}}
 @media(max-width:767px){
+  .view-picker button { min-height:44px; }
   .ledger :is(th,td) {white-space:nowrap;padding:6px 10px;border-bottom:1px solid var(--hairline)}
   .ledger th {background:var(--surface-soft)}
   .ledger td:first-child {white-space:normal;min-width:100px;max-width:36vw;overflow-wrap:anywhere}

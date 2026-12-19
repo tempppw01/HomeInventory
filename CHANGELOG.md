@@ -3,6 +3,14 @@
 本项目的重要变更都记录在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [v0.1.179] - 2026-12-19
+
+- 修复窄屏布局检查发现的四个视图切换按钮触控区不足问题，移动端统一提升到 44px。
+- 恢复采购清单默认折叠状态，避免体验测试在已展开状态再次点击时意外收起，影响采购项删除确认流程。
+- 保留物品与待采购分区导航、真实数量徽标、家庭空间模板和空间渐进加载。
+- 本轮针对 GitHub CI 真实失败日志修复，不降低原有布局、可访问性与确认弹窗检查标准。
+- 本地重新运行版本一致性单测、类型检查和 lint，下一步继续核实远端 CI 及 Docker Release。
+
 ## [v0.1.178] - 2026-12-19
 
 - 修复 v0.1.177 的 CHANGELOG 内容长度门槛，确保版本一致性单测与 CI 可靠通过。
@@ -6648,6 +6656,7 @@ if (expired.length) return `有 ${expired.length} 件已经过期,建议先处�
 [v0.0.9]: https://github.com/tempppw01/HomeInventory/compare/v0.0.8...v0.0.9
 [v0.0.8]: https://github.com/tempppw01/HomeInventory/compare/v0.0.7...v0.0.8
 [v0.0.7]: https://github.com/tempppw01/HomeInventory/releases/tag/v0.0.7
+
 
 
 

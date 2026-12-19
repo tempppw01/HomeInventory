@@ -306,7 +306,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
         </div>
       </div>
 
-      <details id="shopping-list" open={pendingShopping.length > 0} className="surface group mt-6 min-w-0 scroll-mt-4 rounded-[20px] p-4 sm:p-5">
+      <details id="shopping-list" className="surface group mt-6 min-w-0 scroll-mt-4 rounded-[20px] p-4 sm:p-5">
         <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
           <span className="grid size-11 shrink-0 place-items-center rounded-2xl" style={{ background: "var(--primary-soft)", color: "var(--primary)" }}><ShoppingBasket size={20} /></span>
           <span className="min-w-0 flex-1"><span className="block text-sm font-black">采购清单</span><span className="mt-1 block truncate text-xs muted">{pendingShopping.length ? `${pendingShopping.length} 项等你顺路带回家` : "暂时没有需要采购的东西"}</span></span>
