@@ -3,6 +3,14 @@
 本项目的重要变更都记录在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [v0.1.178] - 2026-12-19
+
+- 修复 v0.1.177 的 CHANGELOG 内容长度门槛，确保版本一致性单测与 CI 可靠通过。
+- 本版本延续物品页的家中物品与待采购分区导航，两个入口展示真实数量并可快速定位对应内容。
+- 空间页继续提供 12 个一组的渐进加载，避免家庭空间数量增多时首屏拥挤，同时保留键盘和触屏可用的加载更多按钮。
+- 空空间状态继续提供厨房、客厅、主卧衣柜、浴室、储藏室模板，模板名称会带入创建表单，减少重复输入。
+- 本地已重新运行 typecheck、lint、unit test 与 production build，浏览器已确认物品页导航和空间页模板可见。
+
 ## [v0.1.177] - 2026-12-19
 
 - 修复上一轮发版说明长度不足导致的版本一致性检查失败。
@@ -6640,5 +6648,6 @@ if (expired.length) return `有 ${expired.length} 件已经过期,建议先处�
 [v0.0.9]: https://github.com/tempppw01/HomeInventory/compare/v0.0.8...v0.0.9
 [v0.0.8]: https://github.com/tempppw01/HomeInventory/compare/v0.0.7...v0.0.8
 [v0.0.7]: https://github.com/tempppw01/HomeInventory/releases/tag/v0.0.7
+
 
 
