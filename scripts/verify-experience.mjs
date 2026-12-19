@@ -244,7 +244,7 @@ const login = async (page, reducedMotion = "no-preference") => {
   }
 
   // 5. AI assistant close paths (desktop P1-4, mobile P1-1)
-  const launcher = page.locator('button[aria-label="打开归物助手"]:visible').first();
+  const launcher = page.locator('button[aria-label="AI 助手"]:visible').first();
   await launcher.click();
   await page.waitForTimeout(1200);
   const closeSize = await page.evaluate(() => {
@@ -306,7 +306,7 @@ const login = async (page, reducedMotion = "no-preference") => {
     check("服务端只留最近 40 条(上限就是上限)", stored.length === 40, `实际=${stored.length}`);
     check("留下的是**最近**那批(第 6 条起,而不是最老的 40 条)", String(stored[0]?.content) === "验收探针对话 6", `首条=${String(stored[0]?.content)}`);
 
-    const launcher2 = page.locator('button[aria-label="打开归物助手"]:visible').first();
+    const launcher2 = page.locator('button[aria-label="AI 助手"]:visible').first();
     await launcher2.click();
     await page.waitForTimeout(1800);
     const panelText = await page.evaluate(() => (document.querySelector(".ai-chat-panel")?.innerText || "").replace(/\s+/g, " "));
@@ -572,7 +572,7 @@ const login = async (page, reducedMotion = "no-preference") => {
   check("viewport 允许双指缩放", !/maximum-scale=1/.test(zoomMeta), zoomMeta);
 
   // keyboard: the AI input must wrap long text (mobile P2-2)
-  await page.locator('button[aria-label="打开归物助手"]:visible').first().click();
+  await page.locator('button[aria-label="AI 助手"]:visible').first().click();
   await page.waitForTimeout(1200);
   const textarea = page.locator(".ai-chat-panel textarea").first();
   if (await textarea.count()) {
@@ -626,6 +626,9 @@ const login = async (page, reducedMotion = "no-preference") => {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(600);
 
+  await page.goto(BASE);
+  await page.locator(".assistant-fab").waitFor();
+  await page.waitForTimeout(1200);
   // floating launcher dodges while scrolling (pick the fixed-position ball, not the header button)
   const scrollState = await page.evaluate(async () => {
     const launcher = [...document.querySelectorAll('button[aria-label="打开归物助手"]')].find((element) => getComputedStyle(element).position === "fixed");

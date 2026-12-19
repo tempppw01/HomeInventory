@@ -52,7 +52,7 @@ page.on("console", (message) => {
   const text = message.text();
   // dev 模式的 HMR 传输错误与产品无关(CI 跑的是 next start,没有这一条)。
   if (/_next\/webpack-hmr|ERR_INVALID_HTTP_RESPONSE|Download the React DevTools/.test(text)) return;
-  consoleErrors.push(text.replace(/\s+/g, " ").slice(0, 200));
+  consoleErrors.push(new URL(message.location().url || BASE, BASE).pathname + " " + text.replace(/\s+/g, " ").slice(0, 200));
 });
 page.on("pageerror", (error) => consoleErrors.push(`pageerror: ${String(error).replace(/\s+/g, " ").slice(0, 200)}`));
 

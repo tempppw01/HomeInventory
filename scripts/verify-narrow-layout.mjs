@@ -143,6 +143,10 @@ for (let i = 0; i < 5; i += 1) {
       return { found: true, hidden: style.visibility === 'hidden' || style.opacity === '0' };
     });
 
+    check("物品页只保留顶栏助手入口", !(await fabState()).found && await page.getByRole("button", { name: "AI 助手", exact: true }).isVisible());
+    await page.goto(BASE);
+    await page.locator(".assistant-fab").waitFor();
+    await page.waitForTimeout(1200);
     const idle = await fabState();
     check("窄屏有悬浮的助手按钮", idle.found, "没找到 .assistant-fab");
     if (idle.found) {
