@@ -16,7 +16,10 @@ import { locationSubtreeIds } from "@/lib/location-tree";
 
 export function LocationsView({ locations, items, onAdd, onOpen, onEdit, onToast, onRefresh }: { locations: Location[]; items: Item[]; onAdd: () => void; onOpen: (name: string, id: string) => void; onEdit: (location: Location) => void; onToast: (message: string) => void; onRefresh: () => Promise<void> }) {
   const [selectedLocationId, setSelectedLocationId] = useState("ALL");
-  const visibleLocations = selectedLocationId === "ALL" ? locations : locations.filter((location) => location.id === selectedLocationId);
+  const [locationPage, setLocationPage] = useState(1);
+  const pageSize = 12;
+  const filteredLocations = selectedLocationId === "ALL" ? locations : locations.filter((location) => location.id === selectedLocationId);
+  const visibleLocations = filteredLocations.slice(0, locationPage * pageSize);
   const readOnly = useContext(ReadOnlyContext);
   // 导轨上的数与卡片上的数必须是同一个数,而且**要等于点进去看到的件数**:
   // 点卡片会用「含下级空间」的范围筛物品页,所以这里也含下级空间。
@@ -49,16 +52,21 @@ export function LocationsView({ locations, items, onAdd, onOpen, onEdit, onToast
         <div className="min-w-0">
           <Toolbar className="mb-4 justify-between">
             <span className="block m-0 min-w-0 text-xs leading-5 muted">{selectedLocationId === "ALL" ? "选择一个空间,快速浏览其中的物品。" : "点击空间卡片可直接查看其中的物品。"}</span>
-            <span className="shrink-0 text-xs font-bold muted">共 {visibleLocations.length} 个空间</span>
+            <span className="shrink-0 text-xs font-bold muted">共 {filteredLocations.length} 个空间</span>
           </Toolbar>
           {visibleLocations.length ? (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {visibleLocations.map((location, index) => (
                 <LocationCard key={location.id} location={location} locations={locations} items={items} index={index} onOpen={onOpen} onEdit={onEdit} onToast={onToast} onRefresh={onRefresh} />
               ))}
+              {visibleLocations.length < filteredLocations.length && <div className="col-span-full flex justify-center py-3"><button type="button" className="btn-ghost min-h-11 px-5 text-sm" onClick={() => setLocationPage((page) => page + 1)}>还有 {filteredLocations.length - visibleLocations.length} 个空间,加载更多</button></div>}
             </div>
           ) : (
             <Panel padded={false}>
+              {!readOnly && <div className="mb-5 flex flex-wrap justify-center gap-2 px-4 pt-4" aria-label="常用空间模板">
+                <span className="w-full text-center text-xs font-bold muted">从常用模板开始</span>
+                {["厨房", "客厅", "主卧衣柜", "浴室", "储藏室"].map((preset) => <button key={preset} type="button" className="btn-ghost min-h-11 px-3 text-sm" onClick={() => { try { localStorage.setItem("guiwu.location.preset", preset); } catch {} onAdd(); }}>{preset}</button>)}
+              </div>}
               <Empty
                 icon={MapPin}
                 title="还没有空间"

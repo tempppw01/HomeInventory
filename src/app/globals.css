@@ -727,6 +727,12 @@ body:has([role="dialog"][aria-modal="true"]) .assistant-fab {
 .view-picker button { display:inline-flex; align-items:center; gap:5px; min-height:34px; padding:5px 8px; border-radius:9px; color:var(--muted); font-size:11px; font-weight:800; }
 .view-picker button[aria-pressed="true"] { color:var(--primary-strong); background:var(--surface-solid); box-shadow:0 1px 5px color-mix(in srgb,var(--foreground) 12%,transparent); }
 .view-picker button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.inventory-sections { display:flex; gap:8px; margin:12px 0 16px; padding:4px; border:1px solid var(--hairline); border-radius:16px; background:var(--surface-soft); }
+.inventory-section-tab { display:flex; min-height:40px; flex:1; align-items:center; justify-content:center; gap:7px; border-radius:11px; color:var(--muted); font-size:12px; font-weight:800; text-decoration:none; transition:background var(--motion-fast), color var(--motion-fast), transform var(--motion-fast); }
+.inventory-section-tab:hover, .inventory-section-tab:focus-visible, .inventory-section-tab[aria-current="page"] { color:var(--primary-strong); background:var(--surface-solid); }
+.inventory-section-tab:active { transform:scale(.98); }
+.inventory-section-tab strong { min-width:1.5em; border-radius:999px; padding:2px 6px; background:var(--primary-soft); color:var(--primary-strong); font-size:11px; text-align:center; }
+@media (max-width:520px) { .inventory-sections { margin-inline:-2px; } .inventory-section-tab { min-height:44px; } }
 .ledger { border:1px solid var(--hairline); }
 .ledger th button { display:inline-flex; align-items:center; gap:4px; font-weight:800; }
 .date-mark { display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px; }

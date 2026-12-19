@@ -232,6 +232,11 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
         </div>
       </Toolbar>
 
+      <nav className="inventory-sections" aria-label="库存与采购导航">
+        <a href="#inventory-items" className="inventory-section-tab" aria-current="page"><Package size={16} /><span>家中物品</span><strong>{shownItems.length}</strong></a>
+        <a href="#shopping-list" className="inventory-section-tab"><ShoppingBasket size={16} /><span>待采购</span><strong>{pendingShopping.length}</strong></a>
+      </nav>
+
       {selectMode && <Toolbar className="mt-2 flex-nowrap overflow-x-auto">
         <span className="shrink-0 text-xs font-black" style={{ color: "var(--primary)" }}>已选 {selected.size} 件{selected.size > 100 ? " · 修改请分批，每次最多 100 件" : selectedItems.length !== selected.size ? " · 记录有变，请重新选择" : ""}</span>
         <span className="h-5 w-px shrink-0" style={{ background: "var(--border)" }} />
@@ -253,7 +258,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
           </div>)}
         </section>)}
       </details>}
-      <div className="browse-layout">
+      <div id="inventory-items" className="browse-layout scroll-mt-4">
         <nav className="browse-rail" aria-label="物品分类">
           <div className="flex shrink-0 items-center gap-2 md:hidden">{typeChips}</div>
           <span className="h-5 w-px shrink-0 md:hidden" style={{ background: "var(--border)" }} />
@@ -301,7 +306,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
         </div>
       </div>
 
-      <details className="surface group mt-6 min-w-0 rounded-[20px] p-4 sm:p-5">
+      <details id="shopping-list" open={pendingShopping.length > 0} className="surface group mt-6 min-w-0 scroll-mt-4 rounded-[20px] p-4 sm:p-5">
         <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
           <span className="grid size-11 shrink-0 place-items-center rounded-2xl" style={{ background: "var(--primary-soft)", color: "var(--primary)" }}><ShoppingBasket size={20} /></span>
           <span className="min-w-0 flex-1"><span className="block text-sm font-black">采购清单</span><span className="mt-1 block truncate text-xs muted">{pendingShopping.length ? `${pendingShopping.length} 项等你顺路带回家` : "暂时没有需要采购的东西"}</span></span>
