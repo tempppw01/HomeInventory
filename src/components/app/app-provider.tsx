@@ -460,7 +460,7 @@ function useAppState() {
           setToastAction({ label: "撤销消耗", onClick: async () => {
             setToastAction(null);
             try {
-              await request("/api/activity/" + id + "/undo", { method: "POST" });
+              await request(`/api/activity/${id}/undo`, { method: "POST" });
               setToast("已恢复到原批次");
               await refresh();
             } catch (error) { setToast(error instanceof Error ? error.message : "撤销失败"); }

@@ -124,7 +124,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
       title="备份与迁移"
       description="完整备份不包含登录密码和 API 密钥；恢复前可预览变更，已有空间和偏好设置可能更新。"
       stacked
-      control={<div className="flex w-full flex-wrap gap-2 sm:justify-end">{isAdmin && <p className="w-full text-sm muted">JSON 只保存照片地址。迁移服务器时，请同时备份本地上传目录，或保留原对象存储。</p>}{/* 备份动作按「按钮组右对齐」统一 */}
+      control={<div className="flex w-full flex-wrap gap-2 sm:justify-end">{isAdmin && <p className="w-full text-sm muted">导入物品会新建记录，合并恢复会跳过重复记录。JSON 只保存照片地址。迁移服务器时，请同时备份本地上传目录，或保留原对象存储。</p>}{/* 备份动作按「按钮组右对齐」统一 */}
         {isAdmin && <a className="btn-primary flex items-center gap-2 text-xs" href="/api/backup"><Download size={14} />导出完整备份</a>}
         <a className="btn-ghost flex items-center gap-2 text-xs" href="/api/items?export=1"><Download size={14} />导出物品 JSON</a>
         <a href="/report" target="_blank" rel="noreferrer" className="btn-ghost flex items-center gap-2 text-xs" aria-label="打开家庭月报">
@@ -134,7 +134,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
             所以把导出的文件再导回同一个库,每件物品会变成两条(实测),
             而右边那条「合并恢复备份」会去重,并在执行前展示新增、跳过和缺失图片。两个入口长得像,不写清楚用户就会踩(2026-11-29)。 */}
         {!isViewer && <label title="批量新建:同名也会新建一条(要合并已有数据请用「合并恢复备份」)" className="file-label btn-ghost flex cursor-pointer items-center gap-2 text-xs"><Upload size={14} />导入物品<input type="file" accept="application/json,.json,text/csv,.csv" className="sr-only" onChange={(e) => importFile(e.target.files?.[0])} /></label>}
-        {isAdmin && <label title="先预览变更，再确认恢复" className="file-label btn-ghost flex cursor-pointer items-center gap-2 text-xs"><History size={14} />合并恢复备份<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { void restoreBackup(e.target.files?.[0]); e.target.value = ""; }} /></label>}
+        {isAdmin && <label title="先预览新增、跳过和缺图情况，确认后合并恢复，重复记录会跳过" className="file-label btn-ghost flex cursor-pointer items-center gap-2 text-xs"><History size={14} />合并恢复备份<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { void restoreBackup(e.target.files?.[0]); e.target.value = ""; }} /></label>}
       </div>}
     />
 
