@@ -34,8 +34,9 @@ const loginResponse = await fetchWithRetry(`${BASE}/api/auth/login`, {
 const cookies = loginResponse.headers.getSetCookie().map((entry) => entry.split(";")[0]).join("; ");
 if (!loginResponse.ok) throw new Error("login failed: " + loginResponse.status);
 
-async function call(method, path, body) {
+async function call(method, path, body, opId) {
   const headers = body !== undefined ? { cookie: cookies, "content-type": "application/json" } : { cookie: cookies };
+  if (opId) headers["x-guiwu-op-id"] = opId;
   const response = await fetchWithRetry(BASE + path, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
   let json = null;
   const text = await response.text();
@@ -500,6 +501,19 @@ const baseItem = { name: "T-基础物品", category: "日用", type: "CONSUMABLE
   // 在记录多的库上会被挤出窗口,这条检查就会因为「找不到」而不是因为「没记账」变红。
   // 采购日按**本地日**(与应用的日期口径一致);UTC 日会在东八区凌晨差一天
   const today = localDateString();
+  const product = { ...baseItem, name: "T-散装补货", unit: "kg", barcode: "4006381333931", price: 20 };
+  const seed = await call("POST", "/api/items", product);
+  if (seed.body?.id) created.items.push(seed.body.id);
+  const restock = { id: seed.body?.id, updatedAt: seed.body?.updatedAt };
+  const increment = { ...product, quantity: 0.5, recordPurchase: true, restock };
+  const key = "restock-" + Date.now();
+  const mismatch = await call("POST", "/api/items", { ...increment, unit: "L" }, key + "-unit");
+  const first = await call("POST", "/api/items", increment, key);
+  const replay = await call("POST", "/api/items", increment, key);
+  const stale = await call("POST", "/api/items", increment, key + "-stale");
+  const charges = (await call("GET", "/api/prices")).body.filter(r => r.itemId === restock.id);
+  record("prices", "条码补货拒绝不同单位及旧版本", mismatch.status === 409 && stale.status === 409, JSON.stringify([mismatch.status, stale.status]));
+  record("prices", "重复发送补货只增加一次库存和一笔增量支出", first.body?.id === restock.id && first.body?.quantity === 2.5 && replay.body?.deduplicated && charges.length === 1 && charges[0].totalPrice === 10, JSON.stringify([first.status, first.body?.error, replay.status, charges.length]));
   for (const quantity of [0.25, 0.5, 1, 1.5]) {
     const row = await call("POST", "/api/items", { ...baseItem, name: "T-散装" + quantity, unit: "kg", price: 20, quantity, recordPurchase: true });
     if (row.body?.id) created.items.push(row.body.id);

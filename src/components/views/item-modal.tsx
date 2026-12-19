@@ -363,7 +363,7 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
         {duplicates.length > 0 && <div>已有 {duplicates.length} 条同名记录。{!restock && "本次将单独录入。"}
           {duplicates.map((dup) => <p className="my-1 flex flex-wrap items-center justify-between gap-1" key={dup.id}>{dup.location?.name || "未设置位置"} · {dup.quantity} {dup.unit} · {dup.expiryDate ? localDateOf(dup.expiryDate) + " 到期" : "未设有效期"} · {dup.lotNumber || "未标批号"} · {dup.price == null ? "无单价" : "¥" + dup.price}
             {dup.type === "CONSUMABLE" && draft.type === dup.type && !dup.openedOn && dup.remainingPercent === 100 && (!draft.barcode || draft.barcode === dup.barcode) &&
-              <button type="button" className="btn-ghost min-h-10" disabled={dup.unit !== draft.unit || saving} aria-pressed={restock?.id === dup.id} onClick={() => { setRestock(dup); setError(""); }}>{dup.unit !== draft.unit ? "单位不同" : restock?.id === dup.id ? "已选补货" : "给这条补货"}</button>}
+              <button type="button" className="btn-ghost min-h-10" disabled={dup.unit !== draft.unit || saving} aria-pressed={restock?.id === dup.id} onClick={() => { setRestock(dup); setError(""); setMoreOpen(true); }}>{dup.unit !== draft.unit ? "单位不同" : restock?.id === dup.id ? "已选补货" : "给这条补货"}</button>}
           </p>)}
         </div>}
         {duplicates.length === 0 && similarItems.length > 0 && <p className="m-0">找到相似物品:{similarItems.slice(0, 2).map((similar) => similar.name).join("、")}。</p>}
@@ -472,11 +472,11 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
     )}
     {restock && <div className="rounded-xl bg-[var(--surface-soft)] p-3 text-sm" role="status">
       <strong>补货至 {restock.name} · {restock.location?.name || "未设置位置"} · {restock.lotNumber || "未标批号"}</strong>
-      <p>原有 {restock.quantity} {restock.unit}，新增 {qtyText || "—"} {draft.unit}。仅增加数量，沿用原批次、日期和其他资料。记账只计算本次新增量。不同批次请单独录入。</p>
+      <p>原有 {restock.quantity} {restock.unit}，新增 {qtyText || "—"} {draft.unit}。仅增加数量，沿用原批次、日期和其他资料。{recordPurchase && draft.price ? "记账只计算本次新增量。" : "未填写单价或未开启记账，本次不记账。"}不同批次请单独录入。</p>
       <button type="button" className="btn-ghost" disabled={saving} onClick={() => {setRestock(null); setError("");}}>改为单独录入</button>
     </div>}
     {error && <p role="alert" className="m-0 rounded-xl p-2.5 text-sm" style={{ color: "var(--danger-strong)", background: "var(--surface-solid)" }}>{error}</p>}
-    {!item && aiAvailable && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={allowAnalysis} onChange={e => setAllowAnalysis(e.target.checked)}/>保存后允许 AI 服务商分析名称、分类、数量、单位、提醒线、位置、日期和备注</label>}
+    {!item && !restock && aiAvailable && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={allowAnalysis} onChange={e => setAllowAnalysis(e.target.checked)}/>保存后允许 AI 服务商分析名称、分类、数量、单位、提醒线、位置、日期和备注</label>}
     {!item && onContinue && <label className="flex min-h-11 items-center gap-2 text-sm font-bold"><input type="checkbox" className="size-5 accent-[var(--primary)]" checked={keepGoing} onChange={e => setKeepGoing(e.target.checked)} />保存后继续录入，保留位置和分类</label>}
     {latest && <ConflictReview baseline={baseline} current={toDraft(latest)} mine={draft} locations={latest.location ? [latest.location, ...availableLocations] : availableLocations}
       onApply={(choices) => {

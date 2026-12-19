@@ -298,3 +298,7 @@ docker compose up -d
 项目使用 Next.js、React、TypeScript、Prisma 和 Tailwind CSS，可部署到 `linux/amd64` 与 `linux/arm64` 设备。
 
 当前版本：`0.0.8`
+
+## 部署与恢复
+
+[上线与回退检查单](docs/deployment-checklist.md) · [加密迁移与定时备份](docs/portable-backup.md)

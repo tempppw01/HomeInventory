@@ -582,7 +582,7 @@ function useAppState() {
    * 横幅会如实说「有 N 条改动还没同步」,联网后它自己出现。
    */
   const addItem = async (payload: Record<string, unknown>, name: string) => {
-    const operation = makeOperation({ method: "POST", url: "/api/items", body: payload, label: `录入物品 · ${name}` });
+    const operation = makeOperation({ method: "POST", url: "/api/items", body: payload, label: (payload.restock ? "补货 · " : "录入物品 · ") + name });
     try {
       await request(operation.url, { method: "POST", body: JSON.stringify(payload), headers: { "x-guiwu-op-id": operation.opId, "x-guiwu-account": accountId } });
       await refresh();
