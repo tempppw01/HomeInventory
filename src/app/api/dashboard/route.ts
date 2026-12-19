@@ -1,3 +1,4 @@
+import { effectiveExpiry } from "@/lib/lifecycle";
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { apiError } from "@/lib/api";
@@ -42,7 +43,10 @@ export async function GET(request: NextRequest) {
       (await prisma.activityLog.groupBy({ by: ["itemId"], where: { action: "AI_ANALYZE", itemId: { not: null } }, _max: { createdAt: true } }))
         .flatMap((row) => (row.itemId && row._max.createdAt ? [[row.itemId, row._max.createdAt] as [string, Date]] : [])),
     );
-    const itemsWithAiTime = items.map((item) => ({ ...item, aiAnalyzedAt: aiAnalyzedAtMap.get(item.id)?.toISOString() ?? null }));
+    const itemsWithAiTime = items.map((item) => ({ ...item,
+      ...(item.openedOn && item.openDays && item.type === "CONSUMABLE" ? {
+        packageExpiry: item.expiryDate, expiryDate: effectiveExpiry(item) + "T00:00:00",
+      } : {}), aiAnalyzedAt: aiAnalyzedAtMap.get(item.id)?.toISOString() ?? null }));
 
     const sixMonthTotal = priceRecords.reduce((sum, record) => sum + record.totalPrice, 0);
     const currentMonthTotal = priceRecords.filter((record) => record.purchasedAt >= currentMonthStart).reduce((sum, record) => sum + record.totalPrice, 0);

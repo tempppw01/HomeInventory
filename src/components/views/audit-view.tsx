@@ -14,6 +14,7 @@ import { AUDIT_HEADER, auditCsvRows, auditRows, auditSummaryText } from "@/lib/a
 import { auditTrend, auditTrendText } from "@/lib/audit-trend";
 import { MonthlyBars } from "@/components/charts";
 import { ReadOnlyContext, request } from "../shared";
+import { isCountUnit } from "@/lib/item-metrics";
 import { localDateString } from "@/lib/local-date";
 /** 核对表的一行:右键给出「确认 / 取消确认 / 复制编号」,与物品卡片的交互保持一致。 */
 function AuditRow({ item, checked, onToggle, trailing }: { item: Item; checked: boolean; onToggle: () => void; trailing: React.ReactNode }) {
@@ -51,6 +52,9 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
   });
   const [scanValue, setScanValue] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [adjust, setAdjust] = useState<Item | null>(null);
+  const [actual, setActual] = useState("");
+  const [reason, setReason] = useState("盘点纠正");
   const [finished, setFinished] = useState(false);
   const [working, setWorking] = useState(false);
   const [locationId, setLocationId] = useState("ALL");
@@ -141,7 +145,9 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
   const handleScan = (raw = scanValue): "matched" | "duplicate" | "unknown" => {
     const value = normalizeScannedCode(raw);
     if (!value) return "unknown";
-    const match = scopedItems.find((item) => item.id === value || item.itemCode?.toLowerCase() === value.toLowerCase());
+    const matches = scopedItems.filter(row => row.barcode === value);
+    if (matches.length > 1) { onToast("该条码有多个批次，请扫描单件标签或手动核对。"); return "unknown"; }
+    const match = matches[0] ?? scopedItems.find((item) => item.id === value || item.itemCode?.toLowerCase() === value.toLowerCase());
     if (!match) { onToast("没有找到这个物品,请检查二维码或编号"); return "unknown"; }
     if (confirmed.has(match.id)) { onToast(`${match.name} 已确认,无需重复盘点`); setScanValue(""); return "duplicate"; }
     updateConfirmed(new Set([...confirmed, match.id]));
@@ -292,13 +298,34 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
         {scopedItems.length ? scopedItems.map((item) => {
           const checked = confirmed.has(item.id);
           return (
+            <div key={item.id}>
             <AuditRow
-              key={item.id}
               item={item}
               checked={checked}
               onToggle={() => toggle(item.id)}
               trailing={<span className="flex shrink-0 items-center gap-2"><span className="text-xs font-bold muted">{item.quantity}{item.unit}</span>{checked && <Check size={15} strokeWidth={3} style={{ color: "var(--primary)" }} />}</span>}
             />
+            {!readOnly && <div className="mb-2 flex flex-wrap justify-end gap-2">
+              {adjust?.id !== item.id ? <button className="btn-ghost min-h-11 text-xs" disabled={working} onClick={() => {setAdjust(item); setActual(String(item.quantity)); setReason("盘点纠正");}} aria-label={"实盘 · " + item.name}>调整实数</button> :
+              <form className="grid w-full gap-3 rounded-xl bg-[var(--surface-soft)] p-3 text-sm sm:grid-cols-2" onSubmit={async event => {
+                event.preventDefault(); if (working || !actual.trim()) return;
+                const quantity = Number(actual);
+                if (!Number.isFinite(quantity) || quantity < 0 || quantity > 999999 || (isCountUnit(adjust.unit) && !Number.isInteger(quantity))) return;
+                if (!await askConfirm(adjust.name + " · " + adjust.quantity + " → " + quantity + " " + adjust.unit + " · " + reason, {title:"确认盘点差异",confirmLabel:"更新库存"})) return;
+                setWorking(true);
+                try {
+                  await request("/api/items/" + item.id,{method:"PATCH",headers:{"x-item-version":adjust.updatedAt},body:JSON.stringify({quantity,auditReason:reason})});
+                  updateConfirmed(new Set([...validConfirmed,item.id])); setAdjust(null); onToast("库存已更新，差异已记入活动记录");
+                } catch (error) { onToast(error instanceof Error ? error.message : "调整失败"); }
+                finally { await onRefresh(); setWorking(false); }
+              }}>
+                <label>实盘数量（{adjust.unit}）<input className="input mt-1" type="number" min="0" max="999999" step={isCountUnit(adjust.unit) ? 1 : "any"} value={actual} required onChange={e=>setActual(e.target.value)}/></label>
+                <label>调整原因<select className="input mt-1" value={reason} onChange={e=>setReason(e.target.value)}>{["盘点纠正","过期丢弃","破损","赠送","漏记入库"].map(value=><option key={value}>{value}</option>)}</select></label>
+                <span>账面 {adjust.quantity} · 差异 {actual ? Number((Number(actual)-adjust.quantity).toFixed(6)) : "—"} {adjust.unit}</span>
+                <div className="flex justify-end gap-2"><button type="button" className="btn-ghost" disabled={working} onClick={()=>setAdjust(null)}>取消</button><button className="btn-primary" disabled={working || !actual || Number(actual)===adjust.quantity}>复核差异</button></div>
+              </form>}
+            </div>}
+            </div>
           );
         }) : <Empty icon={ClipboardCheck} title="这个空间没有可盘点的物品" text="换一个空间,或先录入物品后再来核对。" />}
       </Panel>

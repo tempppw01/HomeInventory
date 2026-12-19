@@ -5,6 +5,7 @@ import { BellOff, BellRing, Check, CheckSquare, ChevronDown, Copy, Download, Ima
 import { useContext, useEffect, useRef, useState } from "react";
 import { categoryIconMap } from "@/components/shared";
 import type { Item, Location, ShoppingItem } from "@/types";
+import { stockLots } from "@/lib/stock-lots";
 import { SearchBox } from "@/components/search-box";
 import { BatchEditModal } from "@/components/batch-edit-modal";
 import { isLiquidConsumable } from "@/lib/item-metrics";
@@ -52,7 +53,8 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
     const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const selectedItems = allItems.filter((item) => selected.has(item.id));
   const toggle = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-  const selectVisible = () => setSelected(new Set(items.map((item) => item.id)));
+  const [table, setTable] = useState(false);
+  const selectVisible = () => setSelected(new Set(shownItems.map((item) => item.id)));
 
   // 列表分批渲染:一次只挂载 PAGE_SIZE 张卡片,滚到底部自动追加(也有「加载更多」兜底按钮)。
   // 500 件时此前会一次性渲染 537 张卡片,现在首屏只挂载 60 张。
@@ -83,6 +85,7 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
   // 类型/分类/空间/搜索这几项筛选由上游用同一套条件算好,这里只切列表与「需冷藏」。
   const baseItems = usedUpOnly ? sortedUsedUpItems : sortedItems;
   const shownItems = coldOnly && !usedUpOnly ? baseItems.filter((item) => item.storage === "COLD" || item.storage === "COLD_AFTER_OPEN") : baseItems;
+  const lots = stockLots(shownItems);
   const visibleCount = Math.min(page.count, Math.max(shownItems.length, PAGE_SIZE));
   const visibleItems = shownItems.slice(0, visibleCount);
   const loadMoreRef = useRef<HTMLButtonElement | null>(null);
@@ -113,7 +116,7 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
     // 导出写「厨房/吊柜」这样的完整路径,导入时才能还原层级。
     const segments = locationSegmentsById(locations.map((row) => ({ id: row.id, name: row.name, parentId: row.parentId ?? null })));
     const pathById = new Map([...segments.entries()].map(([id, list]) => [id, formatLocationPath(list)]));
-    const header = ["名称", "数量", "单位", "分类", "类型", "存放位置", "剩余量(%)", "购入日期", "到期日期", "单价", "物品编号", "备注"];
+    const header = ["名称", "数量", "单位", "分类", "类型", "存放位置", "剩余量(%)", "购入日期", "到期日期", "单价", "物品编号", "条码", "批号", "开封日", "开封后天数", "序列号", "保修截止", "借出给", "计划归还", "备注"];
     const escape = (value: unknown) => {
       const text = value === null || value === undefined ? "" : String(value);
       return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -121,7 +124,7 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
     const rows = shownItems.map((item) => [
       item.name, item.quantity, item.unit, item.category, item.type === "CONSUMABLE" ? "消耗品" : "耐用品",
       pathById.get(item.locationId ?? "") ?? "", item.remainingPercent, localDateOf(item.purchaseDate), localDateOf(item.expiryDate),
-      item.price ?? "", item.itemCode ?? "", item.notes ?? "",
+      item.price ?? "", item.itemCode ?? "", item.barcode ?? "", item.lotNumber ?? "", item.openedOn ?? "", item.openDays ?? "", item.serialNumber ?? "", item.warrantyUntil ?? "", item.loanedTo ?? "", item.returnOn ?? "", item.notes ?? "",
     ]);
     const csv = [header, ...rows].map((row) => row.map(escape).join(",")).join("\r\n");
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
@@ -155,9 +158,9 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
   });
   return <>
     <Screen
-      title="物品与采购"
+      className="stock-room" title="物品与采购"
       description="知道家里有什么,也记得还要买什么。"
-      actions={<>{!readOnly && <button onClick={onBatchAi} className="btn-ghost flex items-center gap-1.5 text-xs" aria-label="AI 批量识别物品" title="上传多张照片或小票,AI 生成草稿后批量入库"><Sparkles size={15} /><span className="desktop-only">批量识别</span></button>}{!readOnly && <button onClick={onAddShopping} className="btn-ghost flex items-center gap-1.5 text-xs" aria-label="添加采购项"><ShoppingBasket size={15} /><span className="desktop-only">添加采购项</span></button>}</>}
+      actions={<><button type="button" className="btn-ghost hidden min-h-11 text-sm md:inline-flex" aria-pressed={table} onClick={() => setTable(!table)}>{table ? "卡片视图" : "表格视图"}</button>{!readOnly && <button onClick={onBatchAi} className="btn-ghost flex items-center gap-1.5 text-xs" aria-label="AI 批量识别物品" title="上传多张照片或小票,AI 生成草稿后批量入库"><Sparkles size={15} /><span className="desktop-only">批量识别</span></button>}{!readOnly && <button onClick={onAddShopping} className="btn-ghost flex items-center gap-1.5 text-xs" aria-label="添加采购项"><ShoppingBasket size={15} /><span className="desktop-only">添加采购项</span></button>}</>}
     >
       <Toolbar>
         {/* 窄屏下让搜索框独占一行:此前它和「空间 / 排序 / 导出」挤在一行,
@@ -218,7 +221,7 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
       {selectMode && <Toolbar className="mt-2 flex-nowrap overflow-x-auto">
         <span className="shrink-0 text-xs font-black" style={{ color: "var(--primary)" }}>已选 {selected.size} 件</span>
         <span className="h-5 w-px shrink-0" style={{ background: "var(--border)" }} />
-        <button onClick={selectVisible} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">全选</button>
+        <button onClick={selectVisible} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">全选 {shownItems.length} 条结果</button>
         <button onClick={() => bulk({ category: items.find((item) => selected.has(item.id))?.category || "日用" })} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">沿用分类</button>
         <button onClick={() => { setBulkLocationId(selectedItems[0]?.locationId ?? ""); setBulkLocationOpen(true); }} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">批量移动位置</button>
         <button onClick={() => setBulkEditOpen(true)} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">批量编辑</button>
@@ -226,6 +229,17 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
         <button onClick={bulkDelete} className="btn-ghost shrink-0 px-3 py-1.5 text-xs text-red-500">移入回收站</button>
       </Toolbar>}
 
+      {lots.length > 0 && <details className="surface p-4 text-sm">
+        <summary className="cursor-pointer font-bold">分批库存 · {lots.length} 组同名消耗品</summary>
+        <p className="my-2 muted">按当前筛选汇总，优先显示最早到期的记录。请核对规格和日期。</p>
+        {lots.map(({first, rows, quantity}) => <section key={first.id} className="border-t border-[var(--border)] py-3">
+          <h3 className="font-bold">{first.name} · {quantity} {first.unit} · {rows.length} 批</h3>
+          {rows.map(row => <div className="flex flex-wrap items-center justify-between gap-2" key={row.id}>
+            <button className="min-h-11 text-left" onClick={() => onOpenDetail(row)}>{row.location?.name || "未设置位置"} · {row.quantity} {row.unit} · {row.expiryDate ? localDateOf(row.expiryDate) + " 到期" : "未设有效期"} {row.price != null && " · ¥" + row.price.toFixed(2)}</button>
+            {!readOnly && row === first && row.quantity >= 1 && !isLiquidConsumable(row) && (!row.expiryDate || localDateOf(row.expiryDate) >= localDateString()) && <button className="btn-ghost min-h-11" onClick={() => onConsume(row)}>用掉 1 {row.unit}</button>}
+          </div>)}
+        </section>)}
+      </details>}
       <div className="browse-layout">
         <nav className="browse-rail" aria-label="物品分类">
           <div className="flex shrink-0 items-center gap-2 md:hidden">{typeChips}</div>
@@ -234,8 +248,17 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
         </nav>
         <div className="min-w-0">
           {shownItems.length
-            ? <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-              {visibleItems.map((item, index) => <motion.div className="h-full min-w-0" key={item.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.05, 0.2) }}><ItemCard item={item} selected={selected.has(item.id)} showSelect={selectMode} onSelect={() => toggle(item.id)} onEdit={() => onEdit(item)} onOpenDetail={() => onOpenDetail(item)} onImageUpload={(file) => onImageUpload(item, file)} onDuplicate={() => void onDuplicate(item)} onConsume={() => onConsume(item)} onRemainingChange={(remainingPercent) => onRemainingChange(item, remainingPercent)} onPauseRestock={onPauseRestock} onDelete={() => onDelete(item)} onQr={() => onQr(item)} onAi={() => onAi(item)} onCopy={() => onCopy(item)} /></motion.div>)}
+            ? <div className={table ? "stock-grid grid min-w-0 gap-3" : "stock-grid grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"}>
+              {table && <div className="surface hidden overflow-auto md:block"><table className="stock-table w-full text-left text-sm">
+                <thead><tr>{["物品名称", "位置", "库存", "到期日", "单价", "操作"].map(h => <th key={h}>{h}</th>)}</tr></thead>
+                <tbody>{visibleItems.map(row => <tr key={row.id}>
+                  <td>{selectMode && <input className="mr-2" type="checkbox" aria-label={"选择" + row.name} checked={selected.has(row.id)} onChange={() => toggle(row.id)}/>}
+                    <button className="min-h-11 font-bold hover:underline" onClick={() => onOpenDetail(row)}>{row.name}</button></td>
+                  <td>{row.location?.name || "未设置"}</td><td>{row.quantity} {row.unit}</td>
+                  <td>{localDateOf(row.expiryDate) || "—"}</td><td>{row.price == null ? "—" : "¥" + row.price.toFixed(2)}</td>
+                  <td><button className="btn-ghost" onClick={() => readOnly ? onOpenDetail(row) : onEdit(row)}>{readOnly ? "查看" : "编辑"}</button></td>
+                </tr>)}</tbody></table></div>}
+              {visibleItems.map((item, index) => <motion.div className={table ? "min-w-0 md:hidden" : "h-full min-w-0"} key={item.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.05, 0.2) }}><ItemCard item={item} selected={selected.has(item.id)} showSelect={selectMode} onSelect={() => toggle(item.id)} onEdit={() => onEdit(item)} onOpenDetail={() => onOpenDetail(item)} onImageUpload={(file) => onImageUpload(item, file)} onDuplicate={() => void onDuplicate(item)} onConsume={() => onConsume(item)} onRemainingChange={(remainingPercent) => onRemainingChange(item, remainingPercent)} onPauseRestock={onPauseRestock} onDelete={() => onDelete(item)} onQr={() => onQr(item)} onAi={() => onAi(item)} onCopy={() => onCopy(item)} /></motion.div>)}
               {visibleItems.length < shownItems.length && (
                 <div className="col-span-full flex justify-center py-4">
                   <button ref={(node) => { loadMoreRef.current = node; }} type="button" onClick={loadMore} className="btn-ghost min-h-11 px-4 text-xs">

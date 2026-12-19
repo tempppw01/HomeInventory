@@ -100,6 +100,14 @@ const statements = [
     "price" REAL,
     "purchaseDate" DATETIME,
     "expiryDate" DATETIME,
+    "barcode" TEXT,
+    "lotNumber" TEXT,
+    "openedOn" TEXT,
+    "openDays" INTEGER,
+    "serialNumber" TEXT,
+    "warrantyUntil" TEXT,
+    "loanedTo" TEXT,
+    "returnOn" TEXT,
     "imageUrl" TEXT,
     "notes" TEXT,
     "aiSummary" TEXT,
@@ -265,6 +273,11 @@ async function main() {
   const shoppingColumns = await prisma.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA table_info("ShoppingItem")`);
   if (!shoppingColumns.some((column) => column.name === "isFavorite")) {
     await prisma.$executeRawUnsafe(`ALTER TABLE "ShoppingItem" ADD COLUMN "isFavorite" BOOLEAN NOT NULL DEFAULT false`);
+  }
+  for (const [column, kind] of Object.entries({barcode:"TEXT", lotNumber:"TEXT", openedOn:"TEXT", openDays:"INTEGER", serialNumber:"TEXT", warrantyUntil:"TEXT", loanedTo:"TEXT", returnOn:"TEXT"})) {
+    if (!columns.some(field => field.name === column)) {
+      await prisma.$executeRawUnsafe('ALTER TABLE "Item" ADD COLUMN "' + column + '" ' + kind);
+    }
   }
   if (!columns.some((column) => column.name === "itemCode")) {
     await prisma.$executeRawUnsafe(`ALTER TABLE "Item" ADD COLUMN "itemCode" TEXT`);

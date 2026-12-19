@@ -42,6 +42,7 @@ COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/scripts ./scripts
+COPY --from=builder /app/src/lib/backup-payload.ts ./src/lib/backup-payload.ts
 
 # Prisma CLI 在启动时按常规模块解析找 @prisma/client 与引擎,因此保留生成好的客户端。
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma

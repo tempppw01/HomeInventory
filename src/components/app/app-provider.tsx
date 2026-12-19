@@ -69,13 +69,14 @@ function useAppState() {
   const [density, setDensity] = useState<Density>(() => typeof window !== "undefined" && localStorage.getItem("home-inventory-density") === "compact" ? "compact" : "comfortable");
   const [motionMode, setMotionMode] = useState<MotionMode>(() => typeof window !== "undefined" && localStorage.getItem("home-inventory-motion") === "reduced" ? "reduced" : "standard");
   const [now, setNow] = useState(() => Date.now());
+  const [accountId, setAccountId] = useState("");
   const [role, setRole] = useState<Role>(null);
   const readOnly = role === "VIEWER";
 
   useEffect(() => {
     let active = true;
-    request<{ user?: { role?: "ADMIN" | "MEMBER" | "VIEWER" } | null }>("/api/auth/session")
-      .then((result) => { if (active) setRole(result?.user?.role ?? null); })
+    request<{ user?: { id: string; role?: "ADMIN" | "MEMBER" | "VIEWER" } | null }>("/api/auth/session")
+      .then((result) => { if (active) { setRole(result?.user?.role ?? null); setAccountId(result?.user?.id ?? ""); } })
       .catch(() => undefined);
     return () => { active = false; };
   }, []);
@@ -253,20 +254,19 @@ function useAppState() {
     const refreshWhenVisible = () => {
       if (document.visibilityState === "visible") void ensureFresh();
     };
+    const timer = window.setInterval(() => { if (navigator.onLine) refreshWhenVisible(); }, 30000);
     window.addEventListener("focus", refreshWhenVisible);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener("focus", refreshWhenVisible);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [ensureFresh]);
+  // 首次进入直接展示概览，避免欢迎弹窗阻断主要任务。
   useEffect(() => {
-    if (localStorage.getItem(welcomeStorageKey) || legacyWelcomeStorageKeys.some((key) => localStorage.getItem(key))) {
-      localStorage.setItem(welcomeStorageKey, "seen");
-      return;
-    }
-    const frame = requestAnimationFrame(() => setShowWelcome(true));
-    return () => cancelAnimationFrame(frame);
+    localStorage.setItem(welcomeStorageKey, "seen");
+    legacyWelcomeStorageKeys.forEach((key) => localStorage.removeItem(key));
   }, []);
   useEffect(() => {
     const saved = localStorage.getItem("home-inventory-theme") as ThemeMode | null;
@@ -675,7 +675,7 @@ function useAppState() {
     view, pathname, openView, beginNavigation,
     search, setSearch, typeFilter, categoryFilter, changeTypeFilter, changeCategoryFilter, filteredItems, usedUpItems, itemsIgnoringCategory, offline, lastSyncedAt,
     locationFilter, changeLocationFilter,
-    readOnly, role, lowStock, pendingShopping, tasks, expiring, expired, totalValue, now,
+    accountId, readOnly, role, lowStock, pendingShopping, tasks, expiring, expired, totalValue, now,
     theme, setThemeMode, cycleTheme, density, setDensity, motionMode, setMotionMode,
     sidebarCollapsed, toggleSidebar,
     modal, setModal, editing, setEditing, editingLocation, setEditingLocation, closeModal,
@@ -683,7 +683,7 @@ function useAppState() {
     chatOpen, setChatOpen, chatSeed, setChatSeed, openChatWith, showWelcome, dismissWelcome,
     toast, toastAction, setToast,
     openEdit, openDetail, uploadItemImage, duplicateItem, copyText, removeShopping, consume, pending, pendingError,
-    updateRemaining, removeItem, mergeItems, pauseRestock, addRestockSuggestion, addItem, addShoppingItem, toggleShopping, toggleFavoriteShopping,
+    updateRemaining, flushQueue, removeItem, mergeItems, pauseRestock, addRestockSuggestion, addItem, addShoppingItem, toggleShopping, toggleFavoriteShopping,
     toggleTask, deleteTask,
   };
 }

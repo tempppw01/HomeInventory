@@ -212,6 +212,51 @@ const watchConsumePosts = (target) => {
   check("不存在的编号给出 404 页面", response?.status() === 404 || /404|没有找到|不存在/.test(text), `status=${response?.status() ?? "?"} text=${text.slice(0, 100)}`);
 }
 
+// ---------- 6 这个接口**不需要登录**,所以限流就是它唯一的门 ----------
+// 路由里写得很明白:`without it anyone reachable on the network could drain stock by replaying
+// the request with fresh ids` —— 每次请求带一个新的 requestId,幂等就拦不住了,只有限流能拦。
+// 而这条限流此前**没有任何检查**(grep 过:没有套件打满过它)。
+//
+// 做法:对**不存在的物品**连打 31 次(requestId 每次都新)。不存在的物品在限流闸门**之后**才查,
+// 所以前 30 次是 404、第 31 次应当是 429 —— 全程一个字节都不写库。
+// 注意:这会占满这个 IP 的桶 60 秒,所以放在本套件最后(它自己的消耗检查都已跑完)。
+{
+  const attempts = [];
+  for (let index = 0; index < 31; index += 1) {
+    const response = await fetch(`${BASE}/api/public/consume`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ itemId: "not-a-real-item-id", requestId: randomUUID() }),
+    });
+    const text = await response.text();
+    attempts.push({ status: response.status, retryAfter: response.headers.get("retry-after"), text: text.slice(0, 120) });
+  }
+  const nonLimited = attempts.filter((row) => row.status !== 429).length;
+  const last = attempts[30];
+  // 注意:不能用「前 30 次一定不被限流」——本套件前面自己已经消耗了几次额度,
+  // 桶是**跨请求**的(这正是限流的意义)。能确定的是:窗口内被放行的次数不超过 30,而且最后会被拦。
+  check("窗口内放行的次数不超过 30(限流就是 30 次/分钟)", nonLimited <= 30, `31 次里放行 ${nonLimited} 次`);
+  check("打到 31 次时已经被限流拦下(429)", last.status === 429, `status=${last.status} ${last.text.slice(0, 80)}`);
+  check("限流文案是能照做的中文(说清等多久)", /频繁/.test(last.text) && /秒后/.test(last.text), last.text.slice(0, 120));
+  check("带 Retry-After 头(客户端/反代能照做)", Boolean(last.retryAfter) && Number(last.retryAfter) > 0, `Retry-After=${last.retryAfter}`);
+
+  // 更要紧的一条:**它是窗口,不是永远拉黑**。如果被拦之后再也扫不了,
+  // 家里一分钟扫三十次以上就彻底不能用扫码了 —— 这里等窗口过去(最多 ~75 秒)确认能恢复。
+  let recovered = null;
+  const deadline = Date.now() + 75_000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 8_000));
+    const response = await fetch(`${BASE}/api/public/consume`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ itemId: "not-a-real-item-id", requestId: randomUUID() }),
+    });
+    await response.text();
+    if (response.status !== 429) { recovered = { status: response.status, waitedMs: 75_000 - (deadline - Date.now()) }; break; }
+  }
+  check("被限流之后是「等一会儿就能再用」,不是永远拉黑", Boolean(recovered), recovered ? `恢复时 status=${recovered.status}` : "75 秒内一直 429 —— 扫码会被永久挡住");
+}
+
 const failed = results.filter((entry) => !entry.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 通过`);
 if (failed.length) for (const entry of failed) console.log(`[${entry.name}] ${entry.detail}`);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { Bell, Bot, Info, Monitor, Moon, PanelLeftClose, Plus, RefreshCw, Settings, Sun, Trash2 } from "lucide-react";
+import { Bell, Bot, Info, Monitor, Moon, PanelLeftClose, Plus, RefreshCw, SlidersHorizontal, Sun, Trash2 } from "lucide-react";
 import { PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { Item } from "@/types";
 
@@ -40,6 +40,7 @@ import { OfflineBanner } from "@/components/offline-banner";
  */
 export function AppChrome({ children }: { children?: React.ReactNode }) {
   const app = useApp();
+  const [entry, setEntry] = useState<{key: number; defaults?: Partial<import("../shared").ItemDraft>}>({key: 0});
   const {
     data, loading, setLoading, refresh, loadError, view, openView, beginNavigation, search, setSearch, locationFilter, changeLocationFilter,
     typeFilter, categoryFilter, changeTypeFilter, changeCategoryFilter, filteredItems, usedUpItems, itemsIgnoringCategory, offline, lastSyncedAt, pending, pendingError,
@@ -105,7 +106,7 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
 
   return (
     <div className={`min-h-screen md:grid ${sidebarCollapsed ? "md:grid-cols-[76px_minmax(0,1fr)]" : "md:grid-cols-[232px_minmax(0,1fr)]"}`}>
-      <aside className={`desktop-only sticky top-0 h-screen border-r px-3 py-5 transition-[width] duration-200 ${sidebarCollapsed ? "items-center" : ""}`} style={{ borderColor: "var(--border)", background: "var(--surface)", backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)" }}>
+      <aside className={`app-rail desktop-only sticky top-0 h-screen border-r px-3 py-5 transition-[width] duration-200 ${sidebarCollapsed ? "items-center" : ""}`} style={{ borderColor: "var(--border)", background: "var(--surface)", backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)" }}>
         <button onClick={toggleSidebar} className={`flex w-full items-center rounded-xl p-1 text-left transition hover:bg-[var(--surface-soft)] ${sidebarCollapsed ? "justify-center" : "justify-between gap-2"}`} aria-label={sidebarCollapsed ? "展开侧栏" : "折叠侧栏"} title={sidebarCollapsed ? "展开侧栏" : "折叠侧栏"}>
           <Brand compact={sidebarCollapsed} />
           {!sidebarCollapsed && <span className="grid size-8 shrink-0 place-items-center rounded-lg muted"><span className="sr-only">折叠侧栏</span><PanelLeftClose size={17} /></span>}
@@ -115,24 +116,24 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
             <Link key={id} href={pathForView(id)} onClick={beginNavigation} className={`ds-nav-item flex w-full items-center rounded-xl py-3 text-sm font-semibold ${sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3"}`}
               aria-label={label} aria-current={view === id ? "page" : undefined} title={sidebarCollapsed ? label : undefined}
               data-active={view === id} data-compact={sidebarCollapsed}>
-              <Icon size={19} strokeWidth={2.2} /> {!sidebarCollapsed && label}
+              <span className="ds-nav-glyph"><Icon size={21} strokeWidth={1.85} /></span> {!sidebarCollapsed && label}
             </Link>
           ))}
         </nav>
-        <div className={`absolute bottom-5 ${sidebarCollapsed ? "left-3 right-3" : "left-4 right-4"}`}>
+        <div className={`rail-tools ${sidebarCollapsed ? "left-3 right-3" : "left-4 right-4"}`}>
           <Link href={pathForView("settings")} onClick={beginNavigation} className={`ds-nav-item flex w-full items-center rounded-xl min-h-10 py-2.5 text-sm font-semibold ${sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3"}`} data-active={view === "settings"} data-compact={sidebarCollapsed} aria-label="设置" title={sidebarCollapsed ? "设置" : undefined}>
-            <Settings size={19} /> {!sidebarCollapsed && "设置"}
+            <span className="ds-nav-glyph"><SlidersHorizontal size={19} /></span> {!sidebarCollapsed && "设置"}
           </Link>
-          <button onClick={() => setModal("recycle")} className={`flex w-full items-center rounded-xl min-h-10 py-2.5 text-sm font-semibold muted hover:bg-[var(--surface-soft)] ${sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3"}`} aria-label="回收站" title={sidebarCollapsed ? "回收站" : undefined}><Trash2 size={19} />{!sidebarCollapsed && "回收站"}</button>
-          <Link href={pathForView("about")} onClick={beginNavigation} className={`ds-nav-item flex w-full items-center rounded-xl min-h-10 py-2.5 text-sm font-semibold ${sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3"}`} data-active={view === "about"} data-compact={sidebarCollapsed} aria-label="关于" title={sidebarCollapsed ? `关于 v${APP_VERSION}` : undefined}><Info size={19} />{!sidebarCollapsed && <>关于 <span className="ml-auto text-xs">v{APP_VERSION}</span></>}</Link>
+          <button onClick={() => setModal("recycle")} className={`ds-nav-item flex w-full items-center rounded-xl min-h-10 py-2.5 text-sm font-semibold muted hover:bg-[var(--surface-soft)] ${sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3"}`} data-compact={sidebarCollapsed} aria-label="回收站" title={sidebarCollapsed ? "回收站" : undefined}><span className="ds-nav-glyph"><Trash2 size={19} /></span>{!sidebarCollapsed && "回收站"}</button>
+          <Link href={pathForView("about")} onClick={beginNavigation} className={`ds-nav-item flex w-full items-center rounded-xl min-h-10 py-2.5 text-sm font-semibold ${sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3"}`} data-active={view === "about"} data-compact={sidebarCollapsed} aria-label="关于" title={sidebarCollapsed ? `关于 v${APP_VERSION}` : undefined}><span className="ds-nav-glyph"><Info size={19} /></span>{!sidebarCollapsed && <>关于 <span className="ml-auto text-xs">v{APP_VERSION}</span></>}</Link>
         </div>
       </aside>
 
       <PageShell className="min-w-0">
         <header className="mobile-topbar mb-5 flex items-center gap-2.5 border-b pb-4 md:gap-2 md:pb-3">
           <div className="mobile-only"><Brand compact /></div>
-          <div className="desktop-only max-w-md flex-1">
-            <SearchBox items={data?.items ?? []} value={search} onChange={setSearch} onSelect={(item: Item) => { setSearch(item.name); openView("items"); }} onFocus={() => openView("items")} placeholder="搜索名称、编号、分类或位置..." />
+          <div className="desktop-only mr-auto min-w-0 max-w-md flex-1">
+            <SearchBox items={data?.items ?? []} value={search} onChange={setSearch} onSelect={(item: Item) => { setSearch(item.name); openView("items"); }} onFocus={() => openView("items")} placeholder="搜索物品、条码、分类或位置" />
           </div>
           <button onClick={cycleTheme} className="btn-ghost grid size-11 min-h-11 place-items-center p-0 md:size-10 md:min-h-10" aria-label={`当前主题:${theme === "system" ? "跟随系统" : theme === "light" ? "浅色" : "深色"}`} title="切换主题">{theme === "system" ? <Monitor size={18} /> : theme === "light" ? <Sun size={18} /> : <Moon size={18} />}</button>
           <button onClick={() => setModal("notifications")} className="btn-ghost relative grid size-11 min-h-11 place-items-center p-0 md:size-10 md:min-h-10" aria-label="查看提醒"><Bell size={18} />{lowStock.length + expiring.length + expired.length > 0 && <span className="absolute right-1.5 top-1.5 size-2 rounded-full" style={{ background: "var(--danger)" }} />}</button>
@@ -142,6 +143,11 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
         <AnimatePresence mode="wait">
           <motion.div key={view} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: .22 }}>
             {children}
+            {view === "settings" && <section className="surface mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
+              <div><h2 className="text-base font-bold">本机同步 · {offline ? "离线" : "在线"}</h2>
+              <p className="mt-1 text-sm muted" role="status">上次同步 {lastSyncedAt ? new Date(lastSyncedAt).toLocaleString("zh-CN") : "暂无记录"} · 待发送 {pending} 项 {pendingError}</p></div>
+              <button type="button" disabled={offline} className="btn-ghost" onClick={() => void (pending ? app.flushQueue() : refresh())}>{pending ? "重试同步" : "立即刷新"}</button>
+            </section>}
             {pending > 0 && <div data-sync-banner="1" className="mb-4 rounded-2xl px-3 py-2 text-sm font-bold" style={{ background: "var(--surface-soft)", color: "var(--muted)" }} role="status">{pendingBannerText(pending, { offline, lastError: pendingError })}</div>}
             {offline && <OfflineBanner lastSyncedAt={lastSyncedAt} now={now} />}
             {readOnly && <div className="mb-4 rounded-2xl px-3 py-2 text-xs font-bold" style={{ background: "var(--surface-soft)", color: "var(--muted)" }}>只读账号:可以查看和搜索,不能新增或修改数据。</div>}
@@ -175,7 +181,10 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
       </nav>
 
       <AnimatePresence>
-        {modal === "item" && <ItemModal locations={data?.locations ?? []} allItems={data?.items ?? []} item={editing} aiAvailable={aiAvailable} canConfigureAi={!readOnly && role === "ADMIN"} onConfigureAi={() => { closeModal(); openView("settings"); }} onClose={closeModal} onCreate={addItem} onSaved={async (info?: { queued?: boolean }) => { closeModal(); if (!info?.queued) setToast(editing ? "物品已更新" : "物品已录入"); await refresh(); }} />}
+        {modal === "item" && <ItemModal accountId={app.accountId} key={entry.key} defaults={editing ? undefined : entry.defaults} onContinue={(defaults, queued) => {
+          setEntry(({key}) => ({key: key + 1, defaults}));
+          setToast(queued ? "已在本机排队，联网后同步" : "已录入，可继续添加");
+        }} locations={data?.locations ?? []} allItems={data?.items ?? []} item={editing} aiAvailable={aiAvailable} canConfigureAi={!readOnly && role === "ADMIN"} onConfigureAi={() => { closeModal(); openView("settings"); }} onClose={() => { setEntry({key: 0}); closeModal(); }} onCreate={addItem} onSaved={async (info?: { queued?: boolean }) => { setEntry({key: 0}); closeModal(); if (!info?.queued) setToast(editing ? "物品已更新" : "物品已录入"); await refresh(); }} />}
         {modal === "shopping" && <ShoppingModal onClose={closeModal} onAdd={addShoppingItem} />}
         {modal === "task" && <TaskModal onClose={closeModal} onSaved={async () => { closeModal(); setToast("任务已安排"); await refresh(); }} />}
         {modal === "location" && <LocationModal location={editingLocation} locations={data?.locations ?? []} onClose={closeModal} onSaved={async () => { const wasEditing = Boolean(editingLocation); closeModal(); setToast(wasEditing ? "空间已更新" : "新空间已创建"); await refresh(); }} />}
@@ -185,7 +194,7 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
         {qrItem && <QrModal item={qrItem} onClose={() => setQrItem(null)} onPrint={() => { setQrItem(null); setPrintItems([qrItem]); }} />}
         {aiItem && <AiAssistantModal item={aiItem} onClose={() => setAiItem(null)} onApplied={async (message) => { setToast(message); await refresh(); }} />}
       </AnimatePresence>
-      {!chatOpen && <AssistantLauncher onOpen={() => setChatOpen(true)} />}
+      {!chatOpen && view !== "items" && <AssistantLauncher onOpen={() => setChatOpen(true)} />}
       {chatOpen && <AiChat onClose={() => { setChatOpen(false); setChatSeed(null); }} aiAvailable={aiAvailable} canConfigureAi={!readOnly && role === "ADMIN"} onConfigureAi={() => { setChatOpen(false); setChatSeed(null); openView("settings"); }} seed={chatSeed} items={(data?.items ?? []).map((item) => ({ id: item.id, name: item.name }))} onOpenItem={(id) => { const target = data?.items.find((item) => item.id === id); if (!target) return; setChatOpen(false); openDetail(target); }} />}
       {printItems && <PrintStudio items={printItems} onClose={() => setPrintItems(null)} />}
       {showWelcome && !loadError && <WelcomeModal hasDemoData={data?.items.some((item) => item.itemCode?.startsWith("INV-DEMO-")) ?? false} onClose={() => dismissWelcome()} onAction={(action) => dismissWelcome(action)} />}

@@ -11,6 +11,10 @@
 export type SearchableItem = {
   name: string;
   itemCode?: string | null;
+  barcode?: string | null;
+  lotNumber?: string | null;
+  serialNumber?: string | null;
+  loanedTo?: string | null;
   category?: string | null;
   notes?: string | null;
   autoTags?: string | null;
@@ -26,6 +30,6 @@ export type SearchableItem = {
 export function matchesSearch(item: SearchableItem, term: string): boolean {
   const needle = term.trim().toLowerCase();
   if (!needle) return true;
-  const fields = [item.name, item.itemCode, item.category, item.notes, item.autoTags, item.location?.name];
+  const fields = [item.name, item.itemCode, item.barcode, item.lotNumber, item.serialNumber, item.loanedTo, item.category, item.notes, item.autoTags, item.location?.name];
   return fields.some((field) => (field ? String(field).toLowerCase().includes(needle) : false));
 }

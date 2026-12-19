@@ -3,7 +3,7 @@
 import {
   AlertTriangle, Bot, Boxes, ChevronDown, ChevronRight, CircleAlert, LayoutGrid, List, QrCode, ShoppingBasket, Sparkles, WalletCards, Zap,
   Package,
-  CalendarDays, Snowflake, Warehouse } from "lucide-react";
+  CalendarDays, Snowflake, Warehouse, ShieldCheck, CalendarClock } from "lucide-react";
 import { useContext, useEffect, useState } from "react";
 import type { DashboardData, Item, ShoppingItem } from "@/types";
 import { itemAiHighlights } from "@/lib/item-ai";
@@ -124,6 +124,19 @@ export function DashboardView({ data, forecastItems, now, lowStock, expiring, ex
     (groups[key] ||= []).push(item);
     return groups;
   }, {});
+  const today = localDateString();
+  const assetAlerts = data.items
+    .flatMap((item) => [
+      item.returnOn ? { item, kind: "return" as const, date: localDateOf(item.returnOn) } : null,
+      item.warrantyUntil ? { item, kind: "warranty" as const, date: localDateOf(item.warrantyUntil) } : null,
+    ])
+    .filter((entry): entry is { item: Item; kind: "return" | "warranty"; date: string } => Boolean(entry?.date))
+    .filter((entry) => {
+      const diff = Math.round((new Date(entry.date + "T12:00:00").getTime() - new Date(today + "T12:00:00").getTime()) / 86400000);
+      return diff <= 30;
+    })
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 8);
 
   return <Screen title="概览">
     {/* 概述区块:一句「现在最该做什么」+ 一行紧凑数字。类名 dashboard-overview 由验收套件依赖;
@@ -166,6 +179,14 @@ export function DashboardView({ data, forecastItems, now, lowStock, expiring, ex
       />}
 
       <div className="grid min-w-0 gap-4 sm:gap-5">
+        {assetAlerts.length > 0 && <Panel title="归还与保修" actions={<button type="button" onClick={() => onNavigate("items")} className="text-xs font-bold" style={{ color: "var(--primary)" }}>查看物品 <ChevronRight size={14} className="inline" /></button>}>
+          <div className="divide-y" style={{ borderColor: "var(--hairline)" }}>
+            {assetAlerts.map(({ item, kind, date }) => {
+              const overdue = date < today;
+              return <ListRow key={`${item.id}-${kind}`} icon={kind === "return" ? CalendarClock : ShieldCheck} title={item.name} meta={`${kind === "return" ? "计划归还" : "保修截止"} · ${date}${overdue ? " · 已逾期" : ""}`} trailing={<button type="button" className="btn-ghost min-h-9 px-2.5 text-xs" onClick={() => onOpenDetail(item)}>{overdue ? "处理" : "查看"}</button>} />;
+            })}
+          </div>
+        </Panel>}
         {/* 默认折叠:辅助信息(消费 / 补货 / 到期 / 采购清单)不占首屏。 */}
         <details className="surface group p-4 sm:p-5">
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl [&::-webkit-details-marker]:hidden md:min-h-10">

@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Bath, Boxes, CookingPot, LayoutDashboard, MapPin, Package, Settings, Sofa, Warehouse, ClipboardCheck, ListTodo, ShoppingBasket, Milk, SprayCan, Tv, Laptop, Shirt, Pill, Tent } from "lucide-react";
+import { Archive, Bath, CookingPot, House, Map, Package, Sofa, Warehouse, ListChecks, ShoppingBasket, Milk, SprayCan, Tv, Laptop, Shirt, Pill, Tent, PackageOpen, ScanLine, SlidersHorizontal } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { createContext } from "react";
 import type { Item, ItemType, Location } from "@/types";
@@ -23,6 +23,7 @@ export type ThemeMode = "light" | "dark" | "system";
 export type ItemQuickFilter = "ALL" | ItemType | "MEDICINE";
 export type AssistantPosition = { x: number; y: number };
 export type ItemDraft = {
+  barcode: string; lotNumber: string; openedOn: string; openDays: string; serialNumber: string; warrantyUntil: string; loanedTo: string; returnOn: string;
   name: string; category: string; type: ItemType; quantity: number; minQuantity: number; remainingPercent: number;
   unit: string; price: string; purchaseDate: string; expiryDate: string; locationId: string; notes: string; imageUrl: string;
   aiSummary: string; aiStorageAdvice: string; aiUsageAdvice: string; aiReplenishmentAdvice: string;
@@ -30,6 +31,7 @@ export type ItemDraft = {
 export type SavedItemTemplate = Pick<ItemDraft, "name" | "category" | "type" | "quantity" | "minQuantity" | "remainingPercent" | "unit" | "expiryDate" | "locationId" | "notes"> & { id: string; usedAt: number };
 
 export const emptyDraft: ItemDraft = {
+  barcode: "", lotNumber: "", openedOn: "", openDays: "", serialNumber: "", warrantyUntil: "", loanedTo: "", returnOn: "",
   name: "", category: "日用", type: "DURABLE", quantity: 1, minQuantity: 0, remainingPercent: 100,
   unit: "件", price: "", purchaseDate: "", expiryDate: "", locationId: "", notes: "", imageUrl: "",
   aiSummary: "", aiStorageAdvice: "", aiUsageAdvice: "", aiReplenishmentAdvice: "",
@@ -61,15 +63,15 @@ export async function compressImage(file: File): Promise<File> {
 }
 
 export const navItems = [
-  { id: "dashboard" as View, label: "概览", icon: LayoutDashboard },
-  { id: "items" as View, label: "物品", icon: Boxes },
-  { id: "tasks" as View, label: "任务", icon: ListTodo },
-  { id: "locations" as View, label: "空间", icon: MapPin },
-  { id: "audit" as View, label: "盘点", icon: ClipboardCheck },
+  { id: "dashboard" as View, label: "概览", icon: House },
+  { id: "items" as View, label: "物品", icon: PackageOpen },
+  { id: "tasks" as View, label: "任务", icon: ListChecks },
+  { id: "locations" as View, label: "空间", icon: Map },
+  { id: "audit" as View, label: "盘点", icon: ScanLine },
 ];
 // 移动端五个一级入口:概览 / 物品 / 空间 / 任务 / 设置。以前没有「空间」,
 // 移动端完全进不去空间管理;悬浮加号与顶栏的「录入物品」重复,一并去掉。
-export const mobileNavItems = [...navItems.filter((item) => item.id !== "audit"), { id: "settings" as View, label: "设置", icon: Settings }];
+export const mobileNavItems = [...navItems.filter((item) => item.id !== "audit"), { id: "settings" as View, label: "设置", icon: SlidersHorizontal }];
 
 export const iconMap = { Package, CookingPot, Sofa, Bath, Warehouse };
 
@@ -88,7 +90,7 @@ export const categoryIconMap: Record<string, LucideIcon> = {
   其他: Package,
 };
 export const categories = ["日用", "食品", "饮品", "清洁", "家电", "数码", "衣物", "医药", ...MEDICINE_CATEGORIES, "户外", "其他"];
-export const units = ["件", "个", "盒", "瓶", "罐", "袋", "卷", "包", "台", "kg", "L", "ml"];
+export const units = ["件", "个", "盒", "瓶", "罐", "袋", "卷", "包", "台", "kg", "L", "ml", "g", "斤", "片", "支", "板", "桶", "套", "双", "箱", "本", "张", "米"];
 export const commonItemTemplates = [
   { keywords: ["冷冻", "虾", "饺子", "雪糕", "冰淇淋"], category: "食品", type: "CONSUMABLE" as ItemType, locationKeywords: ["冷冻", "冰箱"] },
   { keywords: ["牛奶", "酸奶", "鸡蛋", "蔬菜", "水果", "豆腐"], category: "食品", type: "CONSUMABLE" as ItemType, locationKeywords: ["冷藏", "冰箱"] },

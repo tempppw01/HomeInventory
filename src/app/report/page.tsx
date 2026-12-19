@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { effectiveExpiry } from "@/lib/lifecycle";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { Archive, CalendarDays, Snowflake, ShoppingBasket, Wallet, Sparkles } from "lucide-react";
@@ -36,7 +37,7 @@ export default async function ReportPage() {
       select: {
         id: true, name: true, category: true, type: true, unit: true, quantity: true,
         remainingPercent: true, consumeRate: true, price: true, minQuantity: true, expiryDate: true,
-        restockPausedUntil: true, storage: true,
+        restockPausedUntil: true, storage: true, openedOn: true, openDays: true,
         location: { select: { name: true } },
       },
     }),
@@ -56,8 +57,9 @@ export default async function ReportPage() {
   const now = new Date();
   const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const expiring = items.flatMap((item) => {
-    if (!item.expiryDate) return [];
-    const date = new Date(item.expiryDate);
+    const expiry = effectiveExpiry(item);
+    if (!expiry) return [];
+    const date = new Date(expiry + "T12:00:00");
     if (Number.isNaN(date.getTime())) return [];
     const target = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
     return [{ name: item.name, days: Math.round((target - todayUtc) / 86400000) }];
@@ -67,7 +69,7 @@ export default async function ReportPage() {
     items.map((item) => ({
       id: item.id, name: item.name, category: item.category, type: item.type, unit: item.unit,
       quantity: item.quantity, remainingPercent: item.remainingPercent,
-      consumeRate: item.consumeRate ?? null, expiryDate: item.expiryDate?.toISOString() ?? null,
+      consumeRate: item.consumeRate ?? null, expiryDate: effectiveExpiry(item) || null,
       restockPausedUntil: item.restockPausedUntil?.toISOString() ?? null,
     })),
     7,

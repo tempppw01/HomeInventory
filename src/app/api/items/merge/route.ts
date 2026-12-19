@@ -28,6 +28,9 @@ export async function POST(request: NextRequest) {
       if (!keep) return { error: "找不到要保留的物品", status: 400 as const };
       const others = rows.filter((row) => row.id !== keepId);
 
+      if (others.some(row => row.barcode !== keep.barcode || row.lotNumber !== keep.lotNumber || row.serialNumber !== keep.serialNumber || row.openedOn !== keep.openedOn || row.openDays !== keep.openDays || row.warrantyUntil !== keep.warrantyUntil || row.loanedTo !== keep.loanedTo || row.returnOn !== keep.returnOn)) {
+        return { error: "批号、条码、开封或资产信息不同，请保留独立记录。", status: 409 as const };
+      }
       const plan = planMerge(
         { id: keep.id, name: keep.name, unit: keep.unit, quantity: keep.quantity, remainingPercent: keep.remainingPercent, price: keep.price, purchaseDate: keep.purchaseDate?.toISOString() ?? null, expiryDate: keep.expiryDate?.toISOString() ?? null, notes: keep.notes, locationId: keep.locationId },
         others.map((row) => ({ id: row.id, name: row.name, unit: row.unit, quantity: row.quantity, remainingPercent: row.remainingPercent, price: row.price, purchaseDate: row.purchaseDate?.toISOString() ?? null, expiryDate: row.expiryDate?.toISOString() ?? null, notes: row.notes, locationId: row.locationId })),

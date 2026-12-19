@@ -1,5 +1,6 @@
 import { localDateString } from "@/lib/local-date";
 import { restoreSpreadsheetCell } from "@/lib/csv";
+import { validTradeCode } from "@/lib/lifecycle";
 // CSV 导入 —— 让「导出 CSV」的文件能重新导回来。
 //
 // 之前物品页能导出 CSV,但导入只接受应用自己生成的 JSON,导出的表格改完再传回来会失败。
@@ -41,6 +42,14 @@ const HEADER_ALIASES: Record<string, string> = {
   locationname: "locationName",
   最低库存: "minQuantity",
   minquantity: "minQuantity",
+  条码: "barcode", 商品条码: "barcode", barcode: "barcode",
+  批号: "lotNumber", 生产批号: "lotNumber", lotnumber: "lotNumber",
+  开封日: "openedOn", 开封日期: "openedOn", openedon: "openedOn",
+  开封后天数: "openDays", 开封后期限: "openDays", opendays: "openDays",
+  序列号: "serialNumber", serialnumber: "serialNumber",
+  保修截止: "warrantyUntil", warrantyuntil: "warrantyUntil",
+  借出给: "loanedTo", 借用人: "loanedTo", loanedto: "loanedTo",
+  计划归还: "returnOn", 约定归还: "returnOn", returnon: "returnOn",
 };
 
 /** 逐字符解析,支持引号包裹、引号转义、字段内换行、CRLF 与 UTF-8 BOM。 */
@@ -109,6 +118,11 @@ const TYPED_COLUMNS: ReadonlyArray<{ key: string; label: string }> = [
   { key: "price", label: "单价" },
   { key: "purchaseDate", label: "购入日期" },
   { key: "expiryDate", label: "到期日期" },
+  { key: "openedOn", label: "开封日期" },
+  { key: "warrantyUntil", label: "保修截止" },
+  { key: "returnOn", label: "计划归还" },
+  { key: "openDays", label: "开封后天数" },
+  { key: "barcode", label: "商品条码" },
 ];
 
 function toDate(value: string): string | undefined {
@@ -198,9 +212,11 @@ export function csvToItems(text: string, limit = 1000): { items: CsvItemRow[]; i
     const unreadable = TYPED_COLUMNS.find(({ key }) => {
       const raw = record[key];
       if (!raw) return false;
+      if (key === "barcode") return !validTradeCode(raw);
+      if (key === "openDays") return !Number.isInteger(Number(raw)) || Number(raw) < 1 || Number(raw) > 3650;
       const parsed = key === "remainingPercent"
         ? toPercent(raw)
-        : (key === "purchaseDate" || key === "expiryDate" ? toDate(raw) : toNumber(raw));
+        : (["purchaseDate", "expiryDate", "openedOn", "warrantyUntil", "returnOn"].includes(key) ? toDate(raw) : toNumber(raw));
       return parsed === undefined;
     });
     if (unreadable) {
@@ -227,6 +243,14 @@ export function csvToItems(text: string, limit = 1000): { items: CsvItemRow[]; i
       ...(price !== undefined ? { price } : {}),
       ...(purchaseDate ? { purchaseDate } : {}),
       ...(expiryDate ? { expiryDate } : {}),
+      ...(record.barcode ? { barcode: record.barcode } : {}),
+      ...(record.lotNumber ? { lotNumber: record.lotNumber } : {}),
+      ...(record.openedOn ? { openedOn: toDate(record.openedOn) } : {}),
+      ...(record.openDays ? { openDays: Number(record.openDays) } : {}),
+      ...(record.serialNumber ? { serialNumber: record.serialNumber } : {}),
+      ...(record.warrantyUntil ? { warrantyUntil: toDate(record.warrantyUntil) } : {}),
+      ...(record.loanedTo ? { loanedTo: record.loanedTo } : {}),
+      ...(record.returnOn ? { returnOn: toDate(record.returnOn) } : {}),
       ...(record.notes ? { notes: record.notes } : {}),
       ...(record.locationName ? { locationName: record.locationName } : {}),
     });

@@ -24,6 +24,14 @@ export async function POST(request: NextRequest) {
       const dateOnly = (value: unknown) => (typeof value === "string" && value ? localDateOf(value) : value);
       const result = itemSchema.safeParse({
         name: source.name,
+        barcode: source.barcode,
+        lotNumber: source.lotNumber,
+        openedOn: source.openedOn,
+        openDays: source.openDays,
+        serialNumber: source.serialNumber,
+        warrantyUntil: source.warrantyUntil,
+        loanedTo: source.loanedTo,
+        returnOn: source.returnOn,
         category: source.category,
         type: source.type === "CONSUMABLE" ? "CONSUMABLE" : "DURABLE",
         quantity: source.quantity ?? 1,
@@ -85,7 +93,7 @@ export async function POST(request: NextRequest) {
           // 导入也要跑一遍后台洞察,否则这批物品在「需冷藏」「自动标签」里是隐形的。
           const item = await tx.item.create({ data: { ...normalized, expiryDate: normalized.type === "DURABLE" ? null : normalized.expiryDate, itemCode: codes[index], ...itemInsightFields({ name: normalized.name, category: normalized.category, unit: normalized.unit, type: normalized.type }) } });
           if (recordPurchase && normalized.price != null) {
-            const quantity = Math.max(normalized.quantity, 1);
+            const quantity = normalized.quantity > 0 ? normalized.quantity : 1;
             await tx.priceRecord.create({ data: { itemId: item.id, itemName: item.name, category: item.category, unitPrice: normalized.price, quantity, totalPrice: normalized.price * quantity, purchasedAt: normalized.purchaseDate || new Date(), store: purchaseStore } });
           }
           await tx.activityLog.create({ data: { action: "CREATE", itemId: item.id, itemName: item.name, userId: user.id, detail: "JSON 导入" } });

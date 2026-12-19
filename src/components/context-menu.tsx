@@ -39,7 +39,7 @@ export function useContextMenu() {
     event.stopPropagation();
     setMenu({ x: event.clientX, y: event.clientY });
   };
-  return { menu, onContextMenu, close: () => setMenu(null) };
+  return { menu, onContextMenu, openAt: (x: number, y: number) => setMenu({ x, y }), close: () => setMenu(null) };
 }
 
 export function ContextMenu({ menu, items, onClose }: { menu: MenuState; items: ContextMenuItem[]; onClose: () => void }) {

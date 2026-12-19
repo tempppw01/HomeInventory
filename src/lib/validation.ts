@@ -1,3 +1,5 @@
+import { validTradeCode } from "@/lib/lifecycle";
+import { localDateString } from "@/lib/local-date";
 import { z } from "zod";
 import { PREFERENCE_LIMITS } from "@/lib/preference-limits";
 
@@ -158,6 +160,14 @@ export const itemSchema = z.object({
     .transform((value) => (value == null ? null : value)),
   purchaseDate: optionalDate,
   expiryDate: optionalDate,
+  barcode: z.preprocess(value => value === "" ? null : value, z.string().trim().refine(validTradeCode, "请核对商品条码的位数和校验位").nullable().optional()),
+  lotNumber: optionalText(60, "生产批号"),
+  openedOn: optionalDate.transform(date => date ? localDateString(date) : null),
+  openDays: z.preprocess(value => value === "" ? null : value, z.coerce.number().int().min(1).max(3650).nullable().optional()),
+  serialNumber: optionalText(100, "序列号"),
+  warrantyUntil: optionalDate.transform(date => date ? localDateString(date) : null),
+  loanedTo: optionalText(50, "借用人"),
+  returnOn: optionalDate.transform(date => date ? localDateString(date) : null),
   imageUrl: z.union([imageUrlSchema, z.literal(""), z.null()]).optional().transform((value) => value || null),
   locationId: z.union([z.string(), z.literal(""), z.null()]).optional().transform((value) => value || null),
   notes: optionalText(500, "备注"),
@@ -176,7 +186,9 @@ export const itemSchema = z.object({
   lastRestockedAt: z.union([z.string().datetime(), z.literal(""), z.null()]).optional().transform((value) => (value ? new Date(value) : null)),
 });
 
-export const itemPatchSchema = itemSchema.partial();
+export const itemPatchSchema = itemSchema.partial().extend({
+  auditReason: z.enum(["盘点纠正", "过期丢弃", "破损", "赠送", "漏记入库"]).optional(),
+});
 
 // Used by the AI import flow. Keep purchase bookkeeping out of this endpoint so
 // importing a set of recognised items remains a single atomic inventory change.

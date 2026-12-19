@@ -29,7 +29,7 @@ export async function PATCH(request: NextRequest, { params }: Context) {
   try {
     const user = await requireWritableUser();
     const { id } = await params;
-    const { recordPurchase, purchaseStore, ...parsed } = itemPatchSchema.parse(await request.json());
+    const { auditReason, recordPurchase, purchaseStore, ...parsed } = itemPatchSchema.parse(await request.json());
     // 改之前的图片地址:事务提交后据此删旧文件(事务失败时不能删还在用的文件)。
     let previousImageUrl: string | null = null;
     const item = await withWriteRetry(() => prisma.$transaction(async (tx) => {
@@ -44,12 +44,16 @@ export async function PATCH(request: NextRequest, { params }: Context) {
       }
       // 归一化数量 / 耐用品清到期日 / 重算洞察 / 判断该不该记消耗 —— 全部走 lib/item-update,
       // 与「批量编辑」共用同一份定义(此前两条路径各写各的,同一件事结果不一样)。
+      const expected = request.headers.get("x-item-version");
+      if (expected && expected !== existing.updatedAt.toISOString()) {
+        return { error: "记录已更新，请核对最新信息。你的输入已保留。", status: 409 as const };
+      }
       const plan = planItemUpdate(existing, parsed);
       const data = { ...plan.data };
       const learnedRate = await recordConsumeFromUpdate(tx, { itemId: id, itemName: existing.name, userId: user.id, plan });
       if (learnedRate !== null) data.consumeRate = learnedRate;
-      const updated = await tx.item.update({ where: { id }, data, include: { location: true } });
-      await tx.activityLog.create({ data: { action: "UPDATE", itemId: updated.id, itemName: updated.name, userId: user.id, detail: "更新物品信息" } });
+      const updated = await tx.item.update({ where: { id, deletedAt: null, ...(expected ? { updatedAt: existing.updatedAt } : {}) }, data, include: { location: true } });
+      await tx.activityLog.create({ data: { action: "UPDATE", itemId: updated.id, itemName: updated.name, userId: user.id, detail: auditReason ? auditReason + " · " + existing.quantity + " → " + updated.quantity + " " + updated.unit : "更新物品信息" } });
       // 结论变了就补一条 AI 分析记录:详情页据此显示「这份结论是什么时候算的」。
       if (parsed.aiSummary !== undefined || parsed.aiStorageAdvice !== undefined || parsed.aiUsageAdvice !== undefined || parsed.aiReplenishmentAdvice !== undefined) {
         await tx.activityLog.create({ data: { action: "AI_ANALYZE", itemId: updated.id, itemName: updated.name, userId: user.id, detail: "手动重新分析" } });
@@ -57,7 +61,9 @@ export async function PATCH(request: NextRequest, { params }: Context) {
       if (recordPurchase && updated.price != null) {
         // 用归一化之后的数量(2.5 件 → 3 件):plan.data 的类型是 Prisma 的更新输入,
         // 这里只取「确实是数字」的那一种情况,拿不到就退回库里刚写进去的值。
-        const quantity = Math.max(typeof plan.data.quantity === "number" ? plan.data.quantity : updated.quantity, 1);
+        const quantity = typeof plan.data.quantity === "number" && plan.data.quantity > 0
+          ? plan.data.quantity
+          : (updated.quantity > 0 ? updated.quantity : 1);
         await tx.priceRecord.create({ data: { itemId: updated.id, itemName: updated.name, category: updated.category, unitPrice: updated.price, quantity, totalPrice: updated.price * quantity, purchasedAt: parsed.purchaseDate || new Date(), store: purchaseStore } });
       }
       return updated;

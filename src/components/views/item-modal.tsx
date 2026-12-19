@@ -1,7 +1,9 @@
 "use client";
 
+import { QrScannerModal } from "@/components/qr-scanner";
+import { effectiveExpiry, validTradeCode } from "@/lib/lifecycle";
 import { AnimatePresence, motion } from "motion/react";
-import { Bot, ChevronDown, CircleAlert, ImagePlus, Link2, MapPin, Package, Sparkles, Upload, Warehouse, X } from "lucide-react";
+import { Bot, ChevronDown, CircleAlert, ImagePlus, Link2, MapPin, Package, Sparkles, Upload, Warehouse, X, Tags, CalendarDays, Coins, BellRing, Wallet, PackageOpen, Timer, Barcode, ShieldCheck, UserRound, CalendarClock, NotebookPen, Hash, Gauge, Camera, MoreHorizontal } from "lucide-react";
 import {
   FormEvent, useEffect, useRef, useState,
 } from "react";
@@ -23,11 +25,18 @@ import { guessItemType, ItemTypeGuess } from "@/lib/item-type-guess";
 import { ItemDraft, SavedItemTemplate, emptyDraft, compressImage, categories, units, itemTemplateStorageKey, dateInputValue, purchaseDatePresets, expiryDatePresets, purchaseAgeLabel, isMoneyInput, moneyValue, normalizedItemName, findCommonItemTemplate, request } from "../shared";
 import { Modal, ImageLightbox } from "./modals";
 import { localDateString, localDateOf } from "@/lib/local-date";
-export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreate, aiAvailable = true, canConfigureAi = false, onConfigureAi }: { locations: Location[]; allItems: Item[]; item: Item | null; onClose: () => void; onSaved: (info?: { queued?: boolean }) => void; onCreate?: (payload: Record<string, unknown>, name: string) => Promise<{ ok: boolean; queued?: boolean; message?: string }>; aiAvailable?: boolean; canConfigureAi?: boolean; onConfigureAi?: () => void }) {
+export function ItemModal({ accountId, defaults, onContinue, locations, allItems, item, onClose, onSaved, onCreate, aiAvailable = true, canConfigureAi = false, onConfigureAi }: { accountId?: string; defaults?: Partial<ItemDraft>; onContinue?: (defaults: Partial<ItemDraft>, queued: boolean) => void; locations: Location[]; allItems: Item[]; item: Item | null; onClose: () => void; onSaved: (info?: { queued?: boolean }) => void; onCreate?: (payload: Record<string, unknown>, name: string) => Promise<{ ok: boolean; queued?: boolean; message?: string }>; aiAvailable?: boolean; canConfigureAi?: boolean; onConfigureAi?: () => void }) {
   // A second click could still fire before the `saving` state renders, so the
   // guard is a ref: the first call wins and the duplicate returns immediately.
   const submittingRef = useRef(false);
-  const [draft, setDraft] = useState<ItemDraft>(() => item ? { name: item.name, category: item.category, type: item.type, quantity: item.quantity, minQuantity: item.minQuantity, remainingPercent: item.remainingPercent, unit: item.unit, price: item.price?.toString() ?? "", purchaseDate: localDateOf(item.purchaseDate), expiryDate: item.type === "CONSUMABLE" ? localDateOf(item.expiryDate) : "", locationId: item.locationId ?? "", notes: item.notes ?? "", imageUrl: item.imageUrl ?? "", aiSummary: item.aiSummary ?? "", aiStorageAdvice: item.aiStorageAdvice ?? "", aiUsageAdvice: item.aiUsageAdvice ?? "", aiReplenishmentAdvice: item.aiReplenishmentAdvice ?? "" } : emptyDraft);
+  const [draft, setDraft] = useState<ItemDraft>(() => item ? { barcode: item.barcode ?? "", lotNumber: item.lotNumber ?? "", openedOn: item.openedOn ?? "", openDays: item.openDays?.toString() ?? "", serialNumber: item.serialNumber ?? "", warrantyUntil: item.warrantyUntil ?? "", loanedTo: item.loanedTo ?? "", returnOn: item.returnOn ?? "", name: item.name, category: item.category, type: item.type, quantity: item.quantity, minQuantity: item.minQuantity, remainingPercent: item.remainingPercent, unit: item.unit, price: item.price?.toString() ?? "", purchaseDate: localDateOf(item.purchaseDate), expiryDate: item.type === "CONSUMABLE" ? localDateOf(item.packageExpiry === undefined ? item.expiryDate : item.packageExpiry) : "", locationId: item.locationId ?? "", notes: item.notes ?? "", imageUrl: item.imageUrl ?? "", aiSummary: item.aiSummary ?? "", aiStorageAdvice: item.aiStorageAdvice ?? "", aiUsageAdvice: item.aiUsageAdvice ?? "", aiReplenishmentAdvice: item.aiReplenishmentAdvice ?? "" } : { ...emptyDraft, ...defaults });
+  const [scanProduct, setScanProduct] = useState(false);
+  const knownProduct = draft.barcode ? allItems.find(row => row.barcode === draft.barcode && row.id !== item?.id) : undefined;
+  const [allowAnalysis, setAllowAnalysis] = useState(false);
+  const [keepGoing, setKeepGoing] = useState(Boolean(defaults));
+  const [latest, setLatest] = useState<Item | null>(null);
+  const [base, setBase] = useState(item);
+  const [baseline, setBaseline] = useState(draft);
   const [savedTemplates, setSavedTemplates] = useState<SavedItemTemplate[]>(() => {
     if (typeof window === "undefined" || item) return [];
     try {
@@ -42,11 +51,11 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
   const [purchaseStore, setPurchaseStore] = useState("");
   const [availableLocations, setAvailableLocations] = useState(locations);
   const [quickLocationOpen, setQuickLocationOpen] = useState(false);
-  const [imageOpen, setImageOpen] = useState(() => Boolean(item?.imageUrl));
+  const [imageOpen, setImageOpen] = useState(false);
   // 数量用字符串承接:受控 number 会把「清空」立刻回填成 0,再输入就变成 02.5。
   const [qtyText, setQtyText] = useState(() => String(item ? item.quantity : emptyDraft.quantity));
   // 类型自动识别:只在「新建物品」且用户还没自己选过类型时介入,永远可一键改回。
-  const [typeTouched, setTypeTouched] = useState(Boolean(item));
+  const [typeTouched, setTypeTouched] = useState(Boolean(item || defaults));
   const [typeGuess, setTypeGuess] = useState<ItemTypeGuess | null>(null);
   const normalizedName = normalizedItemName(draft.name);
   const commonTemplate = !item && normalizedName ? findCommonItemTemplate(draft.name) : null;
@@ -110,11 +119,20 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
     if (raw.trim() === "" || !Number.isFinite(value)) return;
     set("quantity", Math.max(0, value));
   };
-  const commitQuantityText = () => { const normalized = normalizeItemQuantity(draft.quantity, draft.unit); set("quantity", normalized); setQtyText(String(normalized)); };
+  const commitQuantityText = () => {
+    if (isCountUnit(draft.unit) && !Number.isInteger(Number(qtyText))) setError("该单位只能填写整数，请调整数量或改用计量单位");
+  };
   // 用户手动选过单位之后,分类切换就不再自动改单位。
-  const [unitTouched, setUnitTouched] = useState(false);
+  const [unitTouched, setUnitTouched] = useState(Boolean(item || defaults));
   // auto=true 表示这是「按建议自动套用」,不算用户手动改过 —— 否则第一条建议会把后续建议全锁死。
-  const changeUnit = (unit: string, auto = false) => { if (!auto) setUnitTouched(true); const quantity = normalizeItemQuantity(draft.quantity, unit); setDraft((current) => ({ ...current, unit, quantity })); setQtyText(String(quantity)); };
+  const changeUnit = (unit: string, auto = false) => {
+    if (!auto) setUnitTouched(true);
+    if (isCountUnit(unit) && !Number.isInteger(draft.quantity)) {
+      setError("当前数量含小数，切换到整件单位前请先调整数量");
+      return;
+    }
+    setError(""); set("unit", unit);
+  };
   // 手动点类型 = 关掉自动识别,后续不再覆盖用户的选择。
   const chooseItemType = (type: ItemType) => {
     setTypeTouched(true);
@@ -136,11 +154,28 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
   // 首次渲染的草稿快照,用来判断「填过东西」;用 state 而不是 ref,避免渲染期读 ref。
   const [initialDraft] = useState(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initialDraft);
+  const cacheKey = accountId && !item ? "guiwu:entry:" + accountId : "";
+  const [recovery, setRecovery] = useState<{draft: ItemDraft; qty: string; store: string; record: boolean} | null>(() => {
+    if (!cacheKey || defaults) return null;
+    try {
+      const value = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
+      if (value?.draft && typeof value.draft.name === "string" && typeof value.qty === "string") return value;
+    } catch { /* 浏览器不支持本地缓存 */ }
+    return null;
+  });
+  const clearCache = () => { try { if (cacheKey) sessionStorage.removeItem(cacheKey); } catch {} };
+  useEffect(() => {
+    if (!cacheKey || recovery || saving) return;
+    try {
+      if (dirty || purchaseStore) sessionStorage.setItem(cacheKey, JSON.stringify({draft, qty:qtyText, store:purchaseStore, record:recordPurchase}));
+      else sessionStorage.removeItem(cacheKey);
+    } catch { /* 隐私模式继续支持直接保存 */ }
+  }, [cacheKey, recovery, saving, dirty, draft, qtyText, purchaseStore, recordPurchase]);
   const askConfirm = useConfirm();
   const requestClose = async () => {
-    if (!dirty || saving) { onClose(); return; }
+    if (saving) return; if (!dirty && !purchaseStore) { onClose(); return; }
     const confirmed = await askConfirm("已填写的内容会被丢弃,确定关闭吗?", { title: "放弃这次的填写?", confirmLabel: "放弃并关闭", cancelLabel: "继续填写" });
-    if (confirmed) onClose();
+    if (confirmed) { clearCache(); onClose(); }
   };
   const uploadImage = async (file?: File) => {
     if (!file) return;
@@ -171,20 +206,23 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
     if (submittingRef.current) return;
     // 校验全部放在上锁之前:否则非法单价那条 return 会把锁永久留在 true,
     // 之后改对了也点不动保存(见 output/findings/entry.md P1-3)。
+    if (draft.barcode && !validTradeCode(draft.barcode)) { setError("商品条码无效，请核对位数和末位校验码"); return; }
+    if (draft.type === "CONSUMABLE" && draft.openDays && !draft.openedOn) { setMoreOpen(true); setError("请填写开封日期"); return; }
     const parsedPrice = draft.price === "" ? null : moneyValue(draft.price);
     if (draft.price !== "" && (parsedPrice === null || parsedPrice < 0)) { setError("请输入正确的购买单价,例如 19.90"); return; }
-    const quantity = normalizeItemQuantity(draft.quantity, draft.unit);
+    if (!qtyText.trim() || (isCountUnit(draft.unit) && !Number.isInteger(Number(qtyText)))) { setError("请检查数量和单位"); return; }
+    const quantity = normalizeItemQuantity(Number(qtyText), draft.unit);
     // 数量 0 的物品不会出现在任何列表里(列表只取 quantity > 0),
     // 保存成功却查无此物会被当成数据丢失,所以在提交前就拦住。
-    if (!Number.isFinite(quantity) || quantity <= 0) { setError("数量至少填 1。如果东西已经用完,建议先加入采购清单,买到之后再录入。"); return; }
+    if (!Number.isFinite(quantity) || quantity <= 0) { setError(isCountUnit(draft.unit) ? "数量至少填 1。如果已经用完，可以先加入采购清单。" : "数量必须大于 0，可填写小数。"); return; }
     setQtyText(String(quantity));
     submittingRef.current = true;
     setSaving(true); setError("");
     try {
-      const payload = { ...(draft.type === "DURABLE" ? { ...draft, expiryDate: "" } : draft), quantity, price: parsedPrice };
-      const body = { ...payload, recordPurchase, purchaseStore };
+      const payload = { ...(draft.type === "DURABLE" ? { ...draft, expiryDate: "", openedOn: "", openDays: "" } : draft), quantity, price: parsedPrice };
+      const body = { ...payload, recordPurchase, purchaseStore, allowAnalysis };
       // 录入物品走 provider 的动作:在线时它带同一把 opId 直发,断网时记进离线队列。
-      // (编辑物品仍是直发 —— 那是"覆盖类"动作,冲突策略还没定,先不动。)
+      // 编辑只提交变化字段，遇到版本冲突后由用户核对。
       if (!item && onCreate) {
         const result = await onCreate(body, draft.name);
         if (!result.ok) {
@@ -193,11 +231,21 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
           setError(result.message ?? "保存失败");
           return;
         }
-        onSaved({ queued: result.queued });
+        clearCache();
+        if (keepGoing && onContinue) {
+          const { category, type, locationId, unit } = draft;
+          onContinue({ category, type, locationId, unit }, Boolean(result.queued));
+        } else onSaved({ queued: result.queued });
         return;
       }
-      await request(`/api/items/${item?.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      if (!base) throw new Error("无法确定要修改的物品");
+      const changes = Object.fromEntries(Object.entries(payload).filter(([field, value]) => {
+        const before = baseline[field as keyof ItemDraft];
+        return field === "price" ? value !== (baseline.price === "" ? null : Number(baseline.price)) : value !== before;
+      }));
+      await request("/api/items/" + base.id, { method: "PATCH", headers: { "x-item-version": base.updatedAt }, body: JSON.stringify({ ...changes, recordPurchase, purchaseStore }) });
     } catch (e) {
+      if (base && (e as { status?: number }).status === 409) void request<Item>("/api/items/" + base.id).then(setLatest).catch(() => undefined);
       // 只有失败才释锁:成功时弹层正在退场,提前释锁会让第二次点击重复提交(P1-2)。
       submittingRef.current = false;
       setSaving(false);
@@ -232,29 +280,37 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
     });
   };
   const addLocation = (location: Location) => { setAvailableLocations((current) => [...current, location]); set("locationId", location.id); setQuickLocationOpen(false); };
-  return <><Modal title={item ? "编辑物品" : "录入新物品"} subtitle={item?.itemCode || "只填名称和数量也可以，其他信息稍后补充"} onClose={requestClose}><form onSubmit={submit} className="space-y-5">
+  return <><Modal title={item ? "编辑物品" : "录入新物品"} subtitle={item?.itemCode || "先填名称和数量，其他信息可稍后补充"} onClose={requestClose}><form onSubmit={submit} className="item-editor space-y-3">
+    {recovery && <div className="surface flex flex-wrap items-center gap-2 p-3 text-sm">本标签页有未完成的录入
+      <button type="button" className="btn-ghost" onClick={() => {
+        setTypeTouched(true); setUnitTouched(true); setDraft(recovery.draft); setQtyText(recovery.qty);
+        setImageUrlDraft(recovery.draft.imageUrl); setImageOpen(Boolean(recovery.draft.imageUrl));
+        setRecordPurchase(recovery.record); setPurchaseStore(recovery.store); setMoreOpen(true); setRecovery(null);
+      }}>继续填写</button><button type="button" className="btn-ghost" onClick={() => {clearCache();setRecovery(null);}}>丢弃草稿</button>
+    </div>}
+    {defaults && <p className="text-sm muted" role="status">已保留上次的位置、单位和分类</p>}
     {!item && savedTemplates.length > 0 && <div className="-mt-1 overflow-x-auto pb-1"><div className="mb-1.5 flex items-center justify-between"><span className="text-xs font-bold muted">最近使用 / 我的模板</span><button type="button" onClick={() => { setSavedTemplates([]); localStorage.removeItem(itemTemplateStorageKey); }} className="text-xs muted hover:text-[var(--danger)]">清空</button></div><div className="flex min-w-max gap-2">{savedTemplates.slice().sort((a, b) => b.usedAt - a.usedAt).map((template) => <button key={template.id} type="button" onClick={() => applySavedTemplate(template)} className="rounded-xl border px-2.5 py-1.5 text-left text-xs font-bold transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]" style={{ borderColor: "var(--border)" }}><span className="block max-w-32 truncate">{template.name}</span><span className="mt-0.5 block text-xs font-normal muted">{template.category} · {template.unit}</span></button>)}</div></div>}
 <div className="flex items-start gap-3">
       {draft.imageUrl ? (
-        <button type="button" onClick={() => setImagePreviewOpen(true)} className="group relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-2xl bg-cover bg-center" style={{ backgroundImage: "url(" + draft.imageUrl + ")" }} aria-label="放大查看物品图片" title="点击放大查看">
+        <button type="button" onClick={() => setImagePreviewOpen(true)} className="group relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-cover bg-center" style={{ backgroundImage: "url(" + draft.imageUrl + ")" }} aria-label="放大查看物品图片" title="点击放大查看">
           <span className="absolute inset-x-0 bottom-0 bg-black/55 py-1 text-xs font-bold text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">放大</span>
         </button>
       ) : (
-        <div className="grid size-20 shrink-0 place-items-center rounded-2xl" style={{ background: "var(--surface-soft)" }}>
+        <div className="grid size-16 shrink-0 place-items-center rounded-2xl" style={{ background: "var(--surface-soft)" }}>
           {uploading ? <Sparkles className="animate-pulse" size={22} /> : <ImagePlus className="muted" size={24} />}
         </div>
       )}
       <div className="min-w-0 flex-1">
         <label htmlFor="item-name" className="mb-1.5 block text-xs font-bold muted">物品名称 *</label>
-        <input required id="item-name" maxLength={80} className="input" value={draft.name} onChange={(e) => { const next = e.target.value; set("name", next); if (!unitTouched) { const guess = itemInsight({ name: next, category: draft.category, unit: draft.unit, type: draft.type }); if (guess.suggestedUnit && guess.suggestedUnit !== draft.unit) changeUnit(guess.suggestedUnit, true); } }} placeholder="拍照让 AI 识别,或直接输入名称" />
-        <div className="mt-2 flex gap-2">
+        <input autoFocus={Boolean(defaults)} required id="item-name" maxLength={80} className="input" value={draft.name} onChange={(e) => { const next = e.target.value; set("name", next); if (!unitTouched) { const guess = itemInsight({ name: next, category: draft.category, unit: draft.unit, type: draft.type }); if (guess.suggestedUnit && guess.suggestedUnit !== draft.unit) changeUnit(guess.suggestedUnit, true); } }} placeholder="拍照让 AI 识别,或直接输入名称" />
+        <div className="mt-2 flex flex-wrap gap-2">
           {aiAvailable ? <><button type="button" disabled={aiLoading || (!draft.name && !draft.imageUrl)} onClick={() => runAi("identify")} className="btn-ghost flex min-h-11 items-center md:min-h-10 gap-1.5 px-3 py-1.5 text-xs disabled:opacity-40"><Sparkles size={14} />{aiLoading ? "分析中..." : "AI 补全"}</button>
           {draft.type === "CONSUMABLE" && <button type="button" disabled={aiLoading || (!draft.name && !draft.imageUrl)} onClick={() => runAi("shelf_life")} className="btn-ghost flex min-h-11 items-center md:min-h-10 gap-1.5 px-3 py-1.5 text-xs disabled:opacity-40"><Bot size={14} />分析保质期</button>}</> : <button type="button" onClick={() => canConfigureAi && onConfigureAi?.()} className="btn-ghost flex min-h-11 items-center gap-1.5 px-3 py-1.5 text-xs md:min-h-10"><Sparkles size={14} />{canConfigureAi ? "配置 AI 后可用" : "AI 未配置"}</button>}
         </div>
       </div>
     </div>
 
-    <div className="flex rounded-2xl p-1" role="radiogroup" aria-label="物品类型" style={{ background: "var(--surface-soft)" }}>
+    <div className="flex rounded-xl p-1" role="radiogroup" aria-label="物品类型" style={{ background: "var(--surface-soft)" }}>
       <label className="flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-colors" style={draft.type === "DURABLE" ? { background: "var(--surface-solid)", color: "var(--primary)", boxShadow: "var(--shadow-sm)" } : { color: "var(--muted)" }}>
         <input type="radio" className="sr-only" checked={draft.type === "DURABLE"} onChange={() => chooseItemType("DURABLE")} />
         <Package size={15} />耐用品
@@ -266,24 +322,33 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
     </div>
 
     {/* 后台自动判定:不需要用户点任何按钮,输入过程中就给出存放建议与建议保质期 */}
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl px-3 py-2 text-xs leading-5" style={{ background: "var(--surface-soft)" }}>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-1.5 text-xs leading-5" style={{ background: "var(--surface-soft)" }}>
       <span className="flex items-center gap-1.5 font-bold">
         <Warehouse size={14} style={{ color: insight.storage === "ROOM" ? "var(--muted)" : "var(--primary)" }} />
         {STORAGE_LABEL[insight.storage]}
       </span>
       <span className="min-w-0 flex-1 muted">{insight.storageReason}</span>
-      {insight.suggestedShelfLifeDays && !draft.expiryDate && (
+      {!isMedicine && insight.suggestedShelfLifeDays && !draft.expiryDate && (
         <button type="button" onClick={applyShelfLife} className="shrink-0 font-bold" style={{ color: "var(--primary)" }}>
           一键填有效期(约 {insight.suggestedShelfLifeDays} 天)
         </button>
       )}
     </div>
 
+    <details className="rounded-xl border border-[var(--border)] p-2.5 text-sm" open={draft.barcode ? true : undefined}>
+      <summary className="flex cursor-pointer items-center gap-2 font-bold"><Barcode size={16} style={{ color: "var(--primary)" }} />商品条码与批号<ChevronDown size={15} className="ml-auto muted" /></summary>
+      <div className="mt-3 flex gap-2"><input className="input min-w-0 flex-1" aria-label="商品条码" placeholder="输入包装条码" inputMode="numeric" value={draft.barcode || ""} maxLength={14} onChange={e => set("barcode", e.target.value.trim())}/>
+        <button type="button" className="btn-ghost shrink-0" onClick={() => setScanProduct(true)}>扫描条码</button></div>
+      {knownProduct && <button type="button" className="btn-ghost my-2" onClick={() => {setTypeTouched(true); setUnitTouched(true); setDraft(old => ({...old, name:knownProduct.name, category:knownProduct.category, type:knownProduct.type, unit:knownProduct.unit}));}}>套用「{knownProduct.name}」的名称、类型、分类和单位</button>}
+      <input className="input mt-2" aria-label="生产批号" placeholder="生产批号（选填）" value={draft.lotNumber || ""} maxLength={60} onChange={e => set("lotNumber",e.target.value)}/>
+    </details>
     {typeGuess && <div className="flex items-center gap-1.5 text-xs leading-5 muted"><Sparkles size={13} className="shrink-0" style={{ color: "var(--primary)" }} /><span className="min-w-0 flex-1">已按名称识别为{typeGuess.type === "CONSUMABLE" ? "消耗品" : "耐用品"} · {typeGuess.reason}</span><span className="shrink-0 opacity-75">点上方可改</span></div>}
 
     {(duplicates.length > 0 || similarItems.length > 0 || commonTemplate) && (
-      <div className="rounded-2xl px-3 py-2.5 text-xs leading-5" style={{ background: "var(--warning-soft, #fff4dc)", color: "#8a571c" }}>
-        {duplicates.length > 0 && <p className="m-0">已存在同名物品:{duplicates.slice(0, 2).map((dup) => dup.name).join("、")}{duplicates.length > 2 ? " 等" : ""}。保存后会合并数量。</p>}
+      <div className="rounded-2xl px-3 py-2.5 text-xs leading-5" style={{ background: "var(--warning-soft, #fff4dc)", color: "var(--warning-strong)" }}>
+        {duplicates.length > 0 && <div>已有 {duplicates.length} 条同名记录。本次将单独录入。
+          {duplicates.slice(0, 3).map((dup) => <p className="my-1" key={dup.id}>{dup.location?.name || "未设置位置"} · {dup.quantity} {dup.unit} · {dup.expiryDate ? localDateOf(dup.expiryDate) + " 到期" : "未设有效期"}</p>)}
+        </div>}
         {duplicates.length === 0 && similarItems.length > 0 && <p className="m-0">找到相似物品:{similarItems.slice(0, 2).map((similar) => similar.name).join("、")}。</p>}
         {commonTemplate && <p className="m-0 mt-1">常用模板:{commonTemplate.category} · {commonTemplate.type === "CONSUMABLE" ? "消耗品" : "耐用品"}<button type="button" onClick={applyTemplate} className="ml-2 font-bold" style={{ color: "var(--primary)" }}>套用</button></p>}
       </div>
@@ -294,11 +359,11 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
       </div>
     )}
 
-    <div className="overflow-hidden rounded-[20px] border" style={{ borderColor: "var(--hairline)", background: "var(--surface-solid)" }}>
-      <FormRow label="分类">
+    <div className="overflow-hidden rounded-xl border" style={{ borderColor: "var(--hairline)", background: "var(--surface-solid)" }}>
+      <FormRow label="分类" icon={<Tags size={14} />}>
         <select className="input" aria-label="分类" value={draft.category} onChange={(e) => { const next = e.target.value; set("category", next); if (unitTouched) return; const guess = itemInsight({ name: draft.name, category: next, unit: draft.unit, type: draft.type }); if (draft.unit === "件" && guess.suggestedUnit) changeUnit(guess.suggestedUnit, true); }}>{categories.map((c) => <option key={c}>{c}</option>)}</select>
       </FormRow>
-      <FormRow label="存放位置">
+      <FormRow label="存放位置" icon={<MapPin size={14} />}>
         <select className="input" aria-label="存放位置" value={draft.locationId} onChange={(e) => { if (e.target.value === "__new__") { setQuickLocationOpen(true); return; } set("locationId", e.target.value); }}>
           <option value="">未设置</option>
           {availableLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
@@ -306,20 +371,20 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
         </select>
         {suggestedLocation && <button type="button" onClick={() => set("locationId", suggestedLocation.id)} className="mt-1.5 flex max-w-full items-center gap-1 text-xs font-bold" style={{ color: "var(--primary)" }}><MapPin size={12} /><span className="truncate">建议放在 {suggestedLocation.name}</span></button>}
       </FormRow>
-      <FormRow label="数量 *">
+      <FormRow label="数量 *" icon={<Hash size={14} />}>
         <div className="flex gap-2">
-          <input required type="number" min="0" step={isCountUnit(draft.unit) ? "1" : "0.1"} inputMode={isCountUnit(draft.unit) ? "numeric" : "decimal"} className="input min-w-0 flex-1" aria-label="数量" value={qtyText} onChange={(event) => changeQuantityText(event.target.value)} onBlur={commitQuantityText} aria-describedby="quantity-hint" />
+          <input required type="number" min="0" step={isCountUnit(draft.unit) ? "1" : "any"} inputMode={isCountUnit(draft.unit) ? "numeric" : "decimal"} className="input min-w-0 flex-1" aria-label="数量" value={qtyText} onChange={(event) => changeQuantityText(event.target.value)} onBlur={commitQuantityText} aria-describedby="quantity-hint" />
           <select className="input w-24 shrink-0" aria-label="单位" value={draft.unit} onChange={(event) => changeUnit(event.target.value)}>{units.map((u) => <option key={u}>{u}</option>)}</select>
         </div>
-        <p id="quantity-hint" className="mb-0 mt-1.5 text-xs muted">{isCountUnit(draft.unit) ? "只能填整数(件 / 盒 / 台按整个计数)" : "可以填小数,例如 2.5"}</p>
+        <p id="quantity-hint" className="mb-0 mt-1.5 text-xs muted">{isCountUnit(draft.unit) ? "按整件计数，请填整数" : "可以填小数,例如 2.5"}</p>
       </FormRow>
       {isLiquidConsumable(draft) && (
-        <FormRow label="剩余量">
+        <FormRow label="剩余量" icon={<Gauge size={14} />}>
           <RemainingLevelInline value={draft.remainingPercent} onChange={(next) => set("remainingPercent", next)} />
-          <p className="mb-0 mt-1.5 text-xs muted">按整瓶记录库存;日常用量用这里的百分比表示。</p>
+          <p className="mb-0 mt-1.5 text-xs muted">用百分比记录单瓶余量。</p>
         </FormRow>
       )}
-      <AccordionRow label="图片" summary={draft.imageUrl ? "已添加" : "未添加"} open={imageOpen} onToggle={() => setImageOpen((open) => !open)}><div className="px-3">
+      <AccordionRow label="图片" summary={draft.imageUrl ? "已添加" : "未添加"} open={imageOpen} onToggle={() => setImageOpen((open) => !open)} icon={<Camera size={14} />}><div className="px-3">
         <div className="mb-2 flex items-center gap-1">
           <button type="button" onClick={() => setImageMode("upload")} className="flex min-h-11 items-center md:min-h-10 gap-1.5 border-b-2 px-2 text-xs font-bold transition" style={{ borderColor: imageMode === "upload" ? "var(--primary)" : "transparent", color: imageMode === "upload" ? "var(--primary)" : "var(--muted)" }}><Upload size={14} />上传</button>
           <button type="button" onClick={() => setImageMode("link")} className="flex min-h-11 items-center md:min-h-10 gap-1.5 border-b-2 px-2 text-xs font-bold transition" style={{ borderColor: imageMode === "link" ? "var(--primary)" : "transparent", color: imageMode === "link" ? "var(--primary)" : "var(--muted)" }}><Link2 size={14} />链接</button>
@@ -339,18 +404,18 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
         )}
         </div>
       </AccordionRow>
-      <AccordionRow label="更多信息" summary="价格、日期、提醒、备注" open={moreOpen} onToggle={() => setMoreOpen(!moreOpen)}>
-        <FormRow label="购买单价">
+      <AccordionRow label="更多信息" summary={draft.type === "CONSUMABLE" ? "价格、开封、有效期、备注" : "价格、保修、借出、备注"} open={moreOpen} onToggle={() => setMoreOpen(!moreOpen)} icon={<MoreHorizontal size={14} />}>
+        <FormRow label="购买单价" icon={<Coins size={14} />}>
           <input type="text" inputMode="decimal" autoComplete="off" className="input" aria-label="购买单价" value={draft.price} onChange={(event) => { const next = event.target.value; if (isMoneyInput(next)) set("price", next); }} onBlur={() => { const amount = moneyValue(draft.price); if (amount !== null) set("price", amount.toFixed(2)); }} placeholder="¥ 0.00" aria-describedby="price-hint" />
-          <p id="price-hint" className="mb-0 mt-1.5 text-xs muted">支持键盘输入小数,例如 19.90{dailyCostPreview ? " · 当前日均成本 ¥" + dailyCostPreview.cost.toFixed(dailyCostPreview.cost >= 10 ? 0 : 2) + " / 天(已使用 " + dailyCostPreview.days + " 天)" : ""}</p>
+          <p id="price-hint" className="mb-0 mt-1.5 text-xs muted">{recordPurchase && moneyValue(draft.price) !== null && qtyText ? <strong>{qtyText} {draft.unit} × ¥{draft.price} / {draft.unit} · 合计 ¥{(Number(qtyText) * Number(draft.price)).toFixed(2)}</strong> : "支持键盘输入小数，例如 19.90"}{dailyCostPreview ? " · 当前日均成本 ¥" + dailyCostPreview.cost.toFixed(dailyCostPreview.cost >= 10 ? 0 : 2) + " / 天(已使用 " + dailyCostPreview.days + " 天)" : ""}</p>
         </FormRow>
         {draft.type === "CONSUMABLE" && (
-          <FormRow label="低库存阈值">
+          <FormRow label="低库存阈值" icon={<BellRing size={14} />}>
             <input type="number" min="0" step="0.1" className="input" aria-label="低库存阈值" value={draft.minQuantity} onChange={(e) => set("minQuantity", Number(e.target.value))} />
           </FormRow>
         )}
         {draft.price !== "" && (
-          <FormRow label="本月消费">
+          <FormRow label="本月消费" icon={<Wallet size={14} />}>
             <button type="button" onClick={() => setRecordPurchase(!recordPurchase)} aria-pressed={recordPurchase} className="flex min-h-11 w-full items-center justify-between rounded-xl px-2 text-sm" style={{ background: "var(--surface-soft)" }}>
               <span>记入本月消费记录</span>
               <span className="font-bold" style={{ color: recordPurchase ? "var(--success)" : "var(--muted)" }}>{recordPurchase ? "是" : "否"}</span>
@@ -363,7 +428,17 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
         {draft.purchaseDate && draft.expiryDate && draft.expiryDate < draft.purchaseDate && (
           <p className="m-0 px-3 py-2.5 text-xs leading-5" style={{ background: "var(--warning-soft, #fff4dc)", color: "#8a571c" }}>到期日期({draft.expiryDate})早于购入日期({draft.purchaseDate}),保存后会立刻算作过期,建议改一下。</p>
         )}
-        <FormRow label="备注" hint={draft.notes.length >= 480 ? `已填 ${draft.notes.length}/500 字,超出会被服务端拒绝` : undefined}>
+        {draft.type === "CONSUMABLE" ? <>
+          <FormRow label="开封日期" icon={<PackageOpen size={14} />}><input type="date" aria-label="开封日期" className="input" max={localDateString()} value={draft.openedOn || ""} onChange={e => set("openedOn",e.target.value)}/></FormRow>
+          <FormRow label="开封后天数" icon={<Timer size={14} />}><input type="number" className="input" aria-label="开封后天数" min={1} max={3650} placeholder="按包装标注填写" value={draft.openDays || ""} onChange={e => set("openDays",e.target.value)}/>
+          {draft.openedOn && draft.openDays && <p className="text-xs muted">按较早日期提醒 · {effectiveExpiry(draft)}。仅适用于这条记录，未开封的库存请分开录入。</p>}</FormRow>
+        </> : <>
+          <FormRow label="序列号" icon={<Barcode size={14} />}><input className="input" aria-label="序列号" value={draft.serialNumber || ""} maxLength={100} onChange={e => set("serialNumber",e.target.value)}/></FormRow>
+          <FormRow label="保修截止" icon={<ShieldCheck size={14} />}><input type="date" className="input" aria-label="保修截止" value={draft.warrantyUntil || ""} onChange={e => set("warrantyUntil",e.target.value)}/></FormRow>
+          <FormRow label="借用人" icon={<UserRound size={14} />}><input className="input" aria-label="借用人" value={draft.loanedTo || ""} maxLength={50} onChange={e => set("loanedTo",e.target.value)}/></FormRow>
+          <FormRow label="约定归还" icon={<CalendarClock size={14} />}><input type="date" className="input" aria-label="约定归还" value={draft.returnOn || ""} onChange={e => set("returnOn",e.target.value)}/></FormRow>
+        </>}
+        <FormRow label="备注" icon={<NotebookPen size={14} />} hint={draft.notes.length >= 480 ? `已填 ${draft.notes.length}/500 字,超出会被服务端拒绝` : undefined}>
           {/* 上限与服务端一致(validation.ts 的 optionalText(500, "备注")):
               此前这里没有 maxLength,粘一篇长文进去,保存时会被接口顶回来「备注最多 500 个字」,
               而输入框本身不给任何提示 —— 用户只能自己数。 */}
@@ -378,16 +453,32 @@ export function ItemModal({ locations, allItems, item, onClose, onSaved, onCreat
         <button type="button" onClick={focusExpiry} className="min-h-10 shrink-0 font-bold underline">填写有效期</button>
       </div>
     )}
-    {error && <p className="m-0 rounded-xl p-2.5 text-sm text-red-500" style={{ background: "#ffe8eb" }}>{error}</p>}
-    {hint && !error && <p className="m-0 rounded-xl p-2.5 text-sm font-bold" style={{ background: "var(--success-soft)", color: "var(--success)" }}>{hint}</p>}<div className="sticky bottom-0 -mx-5 flex gap-2.5 border-t bg-[var(--surface-solid)] px-5 pb-1 pt-3 sm:-mx-6 sm:px-6" style={{ borderColor: "var(--hairline)" }}><button type="button" onClick={requestClose} className="btn-ghost min-h-11 flex-1">取消</button>{!item && <button type="button" onClick={saveAsTemplate} className="btn-ghost min-h-11 shrink-0 px-3" title="保存名称、分类、单位和常用设置">存为模板</button>}<button disabled={saving || uploading || aiLoading} className="btn-primary min-h-11 flex-1 disabled:opacity-60">{saving ? "保存中…" : item ? "保存修改" : "快速保存"}</button></div>
-  </form></Modal><AnimatePresence>{imagePreviewOpen && draft.imageUrl && <ImageLightbox src={draft.imageUrl} alt={draft.name || "物品图片"} onClose={() => setImagePreviewOpen(false)} />}</AnimatePresence><AnimatePresence>{quickLocationOpen && <QuickLocationDialog onClose={() => setQuickLocationOpen(false)} onCreated={addLocation} />}</AnimatePresence></>;
+    {error && <p role="alert" className="m-0 rounded-xl p-2.5 text-sm" style={{ color: "var(--danger-strong)", background: "var(--surface-solid)" }}>{error}</p>}
+    {!item && aiAvailable && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={allowAnalysis} onChange={e => setAllowAnalysis(e.target.checked)}/>保存后允许 AI 服务商分析名称、分类、数量、单位、提醒线、位置、日期和备注</label>}
+    {!item && onContinue && <label className="flex min-h-11 items-center gap-2 text-sm font-bold"><input type="checkbox" className="size-5 accent-[var(--primary)]" checked={keepGoing} onChange={e => setKeepGoing(e.target.checked)} />保存后继续录入，保留位置和分类</label>}
+    {latest && <section className="surface p-4 text-sm" role="alert">
+      <strong>其他设备已更新 · {latest.name}</strong>
+      <p>当前库存 {latest.quantity} {latest.unit} · {latest.location?.name || "未设置位置"} · {localDateOf(latest.expiryDate) || "未设有效期"}</p>
+      <p>保留你改过的字段，其余沿用最新值。再次保存后生效。</p>
+      <button type="button" className="btn-ghost" onClick={() => {
+        const next = { ...baseline, ...Object.fromEntries(Object.keys(baseline).map(k => [k, latest[k as keyof Item] ?? ""])), openDays: latest.openDays?.toString() ?? "", price: latest.price?.toString() ?? "", expiryDate: localDateOf(latest.expiryDate), purchaseDate: localDateOf(latest.purchaseDate) } as ItemDraft;
+        const merged = { ...next };
+        for (const k of Object.keys(draft) as (keyof ItemDraft)[]) if (draft[k] !== baseline[k]) Object.assign(merged, { [k]: draft[k] });
+        setDraft(merged); setQtyText(String(merged.quantity)); setBaseline(next); setBase(latest); setLatest(null); setError(""); setMoreOpen(true);
+      }}>合并到表单并核对</button>
+    </section>}
+    {hint && !error && <p className="m-0 rounded-xl p-2.5 text-sm font-bold" style={{ background: "var(--success-soft)", color: "var(--success)" }}>{hint}</p>}<div className="sticky bottom-0 -mx-5 flex gap-2.5 border-t bg-[var(--surface-solid)] px-5 pb-1 pt-3 sm:-mx-6 sm:px-6" style={{ borderColor: "var(--hairline)" }}><button type="button" onClick={requestClose} className="btn-ghost min-h-11 flex-1">取消</button>{!item && <button type="button" onClick={saveAsTemplate} className="btn-ghost min-h-11 shrink-0 px-3" title="保存名称、分类、单位和常用设置">存为模板</button>}<button disabled={saving || uploading || aiLoading} className="btn-primary min-h-11 flex-1 disabled:opacity-60">{saving ? "保存中…" : item ? "保存修改" : keepGoing ? "保存并继续" : "快速保存"}</button></div>
+  </form></Modal>{scanProduct && <QrScannerModal title="扫描商品条码" hint="支持原生条码识别的设备可扫描 EAN 或 UPC。也可手动输入。" onClose={() => setScanProduct(false)} onDetect={code => {
+    if (!validTradeCode(code)) return "unknown";
+    set("barcode",code); setScanProduct(false); return "matched";
+  }}/>}<AnimatePresence>{imagePreviewOpen && draft.imageUrl && <ImageLightbox src={draft.imageUrl} alt={draft.name || "物品图片"} onClose={() => setImagePreviewOpen(false)} />}</AnimatePresence><AnimatePresence>{quickLocationOpen && <QuickLocationDialog onClose={() => setQuickLocationOpen(false)} onCreated={addLocation} />}</AnimatePresence></>;
 }
 
 // 行式表单:标签在左、控件在右,行与行之间只用发丝线,不再给每个字段套框。
-function FormRow({ label, children, hint, action }: { label: string; children: ReactNode; hint?: ReactNode; action?: ReactNode }) {
+function FormRow({ label, children, hint, action, icon }: { label: string; children: ReactNode; hint?: ReactNode; action?: ReactNode; icon?: ReactNode }) {
   return (
     <div data-form-row className="flex items-start gap-3 border-t px-3 py-2.5 first:border-t-0" style={{ borderColor: "var(--hairline)" }}>
-      <span className="w-[4.5rem] shrink-0 pt-2.5 text-xs font-bold muted">{label}</span>
+      <span className="flex w-[5.25rem] shrink-0 items-center gap-1.5 pt-2 text-xs font-bold muted"><span style={{ color: "var(--primary)" }}>{icon ?? <CalendarDays size={14} />}</span>{label}</span>
       <div className="min-w-0 flex-1">{children}{hint && <span className="mt-1.5 block text-xs muted">{hint}</span>}</div>
       {action && <span className="shrink-0 pt-2">{action}</span>}
     </div>
@@ -395,11 +486,11 @@ function FormRow({ label, children, hint, action }: { label: string; children: R
 }
 
 // 折叠行:与 FormRow 共用同一列网格(标签 / 控件),展开内容不再单独套框。
-function AccordionRow({ label, summary, open, onToggle, children }: { label: string; summary?: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+function AccordionRow({ label, summary, open, onToggle, children, icon }: { label: string; summary?: string; open: boolean; onToggle: () => void; children: ReactNode; icon?: ReactNode }) {
   return (
     <div className="border-t" style={{ borderColor: "var(--hairline)" }}>
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-h-12 w-full items-center gap-3 px-3 text-sm font-bold">
-        <span className="w-[4.5rem] shrink-0 text-xs font-bold muted">{label}</span>
+        <span className="flex w-[5.25rem] shrink-0 items-center gap-1.5 text-xs font-bold muted"><span style={{ color: "var(--primary)" }}>{icon ?? <CalendarDays size={14} />}</span>{label}</span>
         <span className="min-w-0 flex-1 truncate text-left">{summary}</span>
         <ChevronDown size={17} className={"shrink-0 transition " + (open ? "rotate-180" : "")} style={{ color: "var(--muted)" }} />
       </button>

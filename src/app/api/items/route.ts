@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
     const items = await prisma.item.findMany({
       // 搜索字段与界面共用一份定义(lib/item-search):名称/编号/分类/备注/自动标签/空间名。
       // 此前这里有备注却没有编号与空间名,而界面正好相反 —— 输入编号时下拉有建议、接口零结果。
-      where: { deletedAt: deleted ? { not: null } : includeDeleted ? undefined : null, ...(search ? { OR: [{ name: { contains: search } }, { itemCode: { contains: search } }, { category: { contains: search } }, { notes: { contains: search } }, { autoTags: { contains: search } }, { location: { name: { contains: search } } }] } : {}) },
+      where: { deletedAt: deleted ? { not: null } : includeDeleted ? undefined : null, ...(search ? { OR: [{ name: { contains: search } }, { itemCode: { contains: search } }, { barcode: { contains: search } }, { lotNumber: { contains: search } }, { serialNumber: { contains: search } }, { loanedTo: { contains: search } }, { category: { contains: search } }, { notes: { contains: search } }, { autoTags: { contains: search } }, { location: { name: { contains: search } } }] } : {}) },
       include: { location: true },
       orderBy: { updatedAt: "desc" },
     });
@@ -39,7 +39,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireWritableUser();
-    const { recordPurchase, purchaseStore, ...parsed } = itemSchema.parse(await request.json());
+    const input = await request.json();
+    const { recordPurchase, purchaseStore, ...parsed } = itemSchema.parse(input);
     const normalized = { ...parsed, quantity: normalizeItemQuantity(parsed.quantity, parsed.unit) };
     const data = normalized.type === "DURABLE" ? { ...normalized, expiryDate: null } : normalized;
     // 客户端(含离线队列重放)带的唯一操作号:同一个号只录入一次。
@@ -49,7 +50,10 @@ export async function POST(request: NextRequest) {
       // 后台自动洞察:不依赖任何用户操作,保存时就把存放建议与标签算好。
       const created = await tx.item.create({ data: { ...data, itemCode: createItemCode(), ...itemInsightFields({ name: data.name, category: data.category, unit: data.unit, type: data.type as unknown as "DURABLE" | "CONSUMABLE" }) }, include: { location: true } });
       if (recordPurchase && data.price != null) {
-        await tx.priceRecord.create({ data: { itemId: created.id, itemName: created.name, category: created.category, unitPrice: data.price, quantity: Math.max(data.quantity, 1), totalPrice: data.price * Math.max(data.quantity, 1), purchasedAt: data.purchaseDate || new Date(), store: purchaseStore } });
+        // 计量单位(kg/L/ml)允许小数，采购流水必须按真实数量记账。
+        // 只有空值才回退为 1，不能把 0.5 kg 误算成 1 kg。
+        const purchasedQuantity = typeof data.quantity === "number" && data.quantity > 0 ? data.quantity : 1;
+        await tx.priceRecord.create({ data: { itemId: created.id, itemName: created.name, category: created.category, unitPrice: data.price, quantity: purchasedQuantity, totalPrice: data.price * purchasedQuantity, purchasedAt: data.purchaseDate || new Date(), store: purchaseStore } });
       }
       await tx.activityLog.create({ data: { action: "CREATE", itemId: created.id, itemName: created.name, userId: user.id, detail: "录入物品" } });
       return created;
@@ -66,7 +70,7 @@ export async function POST(request: NextRequest) {
     // 放进事务里:此前是「先查后建」,并发请求会各建一条(实测 6 个并发 → 6 条重复建议)
     await prisma.$transaction((tx) => ensureRestockSuggestion(tx, item));
     // 后台自动分析:不 await,保存立刻返回;结果稍后写回 aiSummary 等字段。
-    enqueueItemAnalysis(item.id);
+    if (input.allowAnalysis === true) enqueueItemAnalysis(item.id);
     return NextResponse.json(item, { status: 201 });
   } catch (error) {
     return apiError(error);

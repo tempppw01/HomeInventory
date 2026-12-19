@@ -122,6 +122,14 @@ model Item {
   price                 Float?
   purchaseDate          DateTime?
   expiryDate            DateTime?
+  barcode               String?
+  lotNumber             String?
+  openedOn              String?
+  openDays              Int?
+  serialNumber          String?
+  warrantyUntil         String?
+  loanedTo              String?
+  returnOn              String?
   imageUrl              String?
   notes                 String?
   aiSummary             String?

@@ -140,7 +140,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
       title="备份与迁移"
       description="完整备份不包含登录密码和 API 密钥；恢复只添加缺失数据，不会清空当前家庭记录。"
       stacked
-      control={<div className="flex w-full flex-wrap gap-2 sm:justify-end">{/* 备份动作按「按钮组右对齐」统一 */}
+      control={<div className="flex w-full flex-wrap gap-2 sm:justify-end">{isAdmin && <p className="w-full text-sm muted">JSON 只保存照片地址。迁移服务器时，请同时备份本地上传目录，或保留原对象存储。</p>}{/* 备份动作按「按钮组右对齐」统一 */}
         {isAdmin && <a className="btn-primary flex items-center gap-2 text-xs" href="/api/backup"><Download size={14} />导出完整备份</a>}
         <a className="btn-ghost flex items-center gap-2 text-xs" href="/api/items?export=1"><Download size={14} />导出物品 JSON</a>
         <a href="/report" target="_blank" rel="noreferrer" className="btn-ghost flex items-center gap-2 text-xs" aria-label="打开家庭月报">

@@ -1,3 +1,5 @@
+import { effectiveExpiry } from "@/lib/lifecycle";
+import { localDateOf } from "@/lib/local-date";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
@@ -36,11 +38,14 @@ export default async function ItemDetailPage({ params }: { params: Promise<{ id:
   //   · 「重新分析」会把结论写回物品,所以只读账号根本不该看到它(与上面的 canEdit 一致)。
   const aiAvailable = Boolean(await getAiConfig());
   const canConfigureAi = canEdit && user.role === "ADMIN";
-  const item = await prisma.item.findFirst({
+  const stored = await prisma.item.findFirst({
     where: { deletedAt: null, OR: [{ id }, { itemCode: id }] },
     include: { location: true },
   });
-  if (!item) notFound();
+  if (!stored) notFound();
+  const expiry = effectiveExpiry(stored);
+  const item = { ...stored, expiryDate: expiry ? new Date(expiry + "T00:00:00") : null };
+  const records = [["商品条码", item.barcode], ["生产批号", item.lotNumber], ["序列号", item.serialNumber], ["保修截止",item.warrantyUntil], ["借用人",item.loanedTo], ["约定归还",item.returnOn], ["开封日期",item.openedOn], ["开封后期限", item.openDays ? item.openDays + " 天" : null], ["包装标注日期",item.openedOn ? localDateOf(stored.expiryDate) : null]].filter(([,value]) => value);
   // 临期窗口与物品卡片保持同一口径(用户设置的「保质期提前 N 天」);
   // 兜底值取家庭偏好那份默认,不再各处写一个数
   const preferences = await prisma.householdPreference.findUnique({ where: { id: "default" } });
@@ -193,6 +198,9 @@ export default async function ItemDetailPage({ params }: { params: Promise<{ id:
           </Panel>
           )}
 
+          {records.length > 0 && <Panel title="物品档案"><dl className="grid gap-3 text-sm">
+            {records.map(([label,value]) => <div key={label} className="flex justify-between gap-3"><dt className="shrink-0 muted">{label}</dt><dd className="break-all text-right font-bold">{value}</dd></div>)}
+          </dl></Panel>}
           {item.notes && (
             <Panel title="备注">
               <p className="mb-0 whitespace-pre-wrap text-sm leading-6 muted">{item.notes}</p>

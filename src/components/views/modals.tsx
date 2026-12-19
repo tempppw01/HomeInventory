@@ -27,7 +27,7 @@ import { isWeeklyReviewDay, weekdayLabel } from "@/lib/weekly-review";
 // 弹窗统一语言:28px 圆角 + 暖面(--surface-solid)+ 柔和 scrim。
 // 面板样式集中在这里,避免各个弹窗各写一套背景与圆角造成割裂。
 const dialogPanelStyle = { background: "var(--surface-solid)" } as const;
-const dialogPanelClass = "w-full overflow-y-auto rounded-[28px] p-5 shadow-2xl sm:p-6";
+const dialogPanelClass = "w-full overflow-y-auto rounded-2xl p-4 shadow-2xl sm:p-5";
 export function Modal({ title, subtitle, onClose, children }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }) {
   // 关闭时把焦点还给触发它的元素。
   // 不做这件事的话,键盘用户关掉弹窗后焦点会掉到 body 上,再按 Tab 就从页面开头重新走一遍。

@@ -27,6 +27,15 @@ export interface Location {
 }
 
 export interface Item {
+  barcode?: string | null;
+  lotNumber?: string | null;
+  openedOn?: string | null;
+  openDays?: number | null;
+  serialNumber?: string | null;
+  warrantyUntil?: string | null;
+  loanedTo?: string | null;
+  returnOn?: string | null;
+  packageExpiry?: string | null;
   id: string;
   itemCode: string | null;
   name: string;

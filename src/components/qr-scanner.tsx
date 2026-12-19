@@ -89,6 +89,7 @@ async function createDetector(): Promise<BarcodeDetectorLike | null> {
     if (typeof Ctor.getSupportedFormats === "function") {
       const formats = await Ctor.getSupportedFormats();
       if (!Array.isArray(formats) || !formats.includes("qr_code")) return createJsQrDetector();
+      return new Ctor({ formats: ["qr_code", "ean_8", "ean_13", "upc_a", "upc_e", "itf"].filter(f => formats.includes(f)) });
     }
     return new Ctor({ formats: ["qr_code"] });
   } catch {
