@@ -105,7 +105,7 @@ const afterBlur = await qty().inputValue();
 const hintText = await page.locator("#quantity-hint").textContent();
 check("计数单位输入 2.5 时不会被静默改写", typing === "2.5", `typing="${typing}" -> blur="${afterBlur}"`);
 check("计数单位给出「只能填整数」提示", /整数/.test(hintText || ""), `hint="${(hintText || "").trim()}"`);
-check("计数单位失焦后取整为 3", afterBlur === "3", `value="${afterBlur}"`);
+check("失焦保留原值并阻止提交小数件", afterBlur === "2.5" && await qty().evaluate(input => input.validity.stepMismatch), `value="${afterBlur}"`);
 await unitSelect().selectOption("kg");
 await page.waitForTimeout(200);
 const metricHint = await page.locator("#quantity-hint").textContent();
@@ -114,6 +114,9 @@ check("计量单位提示可以填小数", /小数/.test(metricHint || ""), `hin
 // ------------------------------------------------------------------------ P1-4
 await dialog().locator('label:has-text("消耗品")').first().click();
 await page.waitForTimeout(250);
+await unitSelect().selectOption("件");
+check("小数切换到计数单位前需要调整", await unitSelect().inputValue() === "kg" && await qty().inputValue() === "2.5");
+await qty().fill("2");
 await unitSelect().selectOption("件");
 await page.waitForTimeout(250);
 const sliderCount = await dialog().locator('input[aria-label="剩余量"]').count();
@@ -523,7 +526,7 @@ await page.locator('[aria-label="设置"]:visible').first().click();
 await page.waitForTimeout(1500);
 const settingsFolded = await page.evaluate(() => {
   const main = document.querySelector("main");
-  const details = [...main.querySelectorAll("details")];
+  const details = [...main.querySelectorAll('details:not([aria-label="本机同步中心"] details)')];
   const fontSizeOf = (node) => { const style = getComputedStyle(node); return style.fontSize + "/" + style.fontWeight; };
   return {
     details: details.length,
@@ -539,7 +542,7 @@ check("设置页 9 个面板默认全部折叠", settingsFolded.details === 9 &&
 check("面板容器样式完全一致", settingsFolded.classes.length === 1 && settingsFolded.radii.length === 1 && settingsFolded.pads.length === 1, JSON.stringify({ classes: settingsFolded.classes.length, radii: settingsFolded.radii, pads: settingsFolded.pads }));
 check("面板标题与图标块尺寸一致", settingsFolded.titles.length === 1 && settingsFolded.icons.length === 1, JSON.stringify({ titles: settingsFolded.titles, icons: settingsFolded.icons }));
 
-await page.evaluate(() => { document.querySelectorAll("main details").forEach((node) => { node.open = true; }); });
+await page.evaluate(() => { document.querySelectorAll('main details:not([aria-label="本机同步中心"] details)' ).forEach((node) => { node.open = true; }); });
 await page.waitForTimeout(700);
 const settingsExpanded = await page.evaluate(() => {
   const main = document.querySelector("main");
@@ -569,7 +572,7 @@ check("设置页没有 <40px 的可点控件", settingsExpanded.smallControls ==
 check("文件上传入口的可见命中区 ≥40px", settingsExpanded.uploadLabelHeights.length > 0 && settingsExpanded.uploadLabelHeights.every((height) => height >= 40), JSON.stringify(settingsExpanded.uploadLabelHeights));
 check("勾选框已换成 role=switch(44px)", settingsExpanded.nativeCheckboxes === 0 && settingsExpanded.switches >= 2 && settingsExpanded.switchHeights.every((height) => height >= 44), JSON.stringify({ checkboxes: settingsExpanded.nativeCheckboxes, switches: settingsExpanded.switches, heights: settingsExpanded.switchHeights }));
 check("设置页下拉全部来自 SettingsSelect", settingsExpanded.selectClasses.length === 1 && settingsExpanded.selectClasses[0] === "settings", JSON.stringify(settingsExpanded.selectClasses));
-check("设置页布局能展开", (await page.locator("main details[open]").count()) === 9, "open=" + (await page.locator("main details[open]").count()));
+check("设置页布局能展开", (await page.locator('main details[open]:not([aria-label="本机同步中心"] details)' ).count()) === 9, "open=" + (await page.locator('main details[open]:not([aria-label="本机同步中心"] details)' ).count()));
 
 // 390 手机上不能横向溢出(展开态最容易撑破) —— 响应式由 CSS 决定,直接切视口测。
 await page.setViewportSize({ width: 390, height: 844 });

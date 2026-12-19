@@ -306,7 +306,7 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
               trailing={<span className="flex shrink-0 items-center gap-2"><span className="text-xs font-bold muted">{item.quantity}{item.unit}</span>{checked && <Check size={15} strokeWidth={3} style={{ color: "var(--primary)" }} />}</span>}
             />
             {!readOnly && <div className="mb-2 flex flex-wrap justify-end gap-2">
-              {adjust?.id !== item.id ? <button className="btn-ghost min-h-11 text-xs" disabled={working} onClick={() => {setAdjust(item); setActual(String(item.quantity)); setReason("盘点纠正");}} aria-label={"实盘 · " + item.name}>调整实数</button> :
+              {adjust?.id !== item.id ? <button className="btn-ghost min-h-11 text-xs" disabled={working} onClick={() => {setAdjust(item); setActual(String(item.quantity)); setReason("盘点纠正");}} aria-label={"调整实数 · " + item.name}>调整实数</button> :
               <form className="grid w-full gap-3 rounded-xl bg-[var(--surface-soft)] p-3 text-sm sm:grid-cols-2" onSubmit={async event => {
                 event.preventDefault(); if (working || !actual.trim()) return;
                 const quantity = Number(actual);
