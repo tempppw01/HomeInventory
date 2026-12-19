@@ -39,6 +39,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireWritableUser();
+    const owner = request.headers.get("x-guiwu-account");
+    if (owner && owner !== user.id) return NextResponse.json({ error: "账号已切换，请刷新后使用原账号同步" }, { status: 409 });
     const input = await request.json();
     const { recordPurchase, purchaseStore, ...parsed } = itemSchema.parse(input);
     const normalized = { ...parsed, quantity: normalizeItemQuantity(parsed.quantity, parsed.unit) };

@@ -30,6 +30,7 @@ import { AuditView } from "@/components/views/audit-view";
 import { SettingsView } from "@/components/views/settings-view";
 import { AboutView } from "@/components/views/about-view";
 import { ItemModal } from "@/components/views/item-modal";
+import { SyncCenter } from "../sync-center";
 import { OfflineBanner } from "@/components/offline-banner";
 
 /**
@@ -143,12 +144,10 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
         <AnimatePresence mode="wait">
           <motion.div key={view} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: .22 }}>
             {children}
-            {view === "settings" && <section className="surface mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
-              <div><h2 className="text-base font-bold">本机同步 · {offline ? "离线" : "在线"}</h2>
-              <p className="mt-1 text-sm muted" role="status">上次同步 {lastSyncedAt ? new Date(lastSyncedAt).toLocaleString("zh-CN") : "暂无记录"} · 待发送 {pending} 项 {pendingError}</p></div>
-              <button type="button" disabled={offline} className="btn-ghost" onClick={() => void (pending ? app.flushQueue() : refresh())}>{pending ? "重试同步" : "立即刷新"}</button>
-            </section>}
-            {pending > 0 && <div data-sync-banner="1" className="mb-4 rounded-2xl px-3 py-2 text-sm font-bold" style={{ background: "var(--surface-soft)", color: "var(--muted)" }} role="status">{pendingBannerText(pending, { offline, lastError: pendingError })}</div>}
+            {view === "settings" ? <SyncCenter /> : <>
+              {pending > 0 && <div data-sync-banner="1" className="mb-3 text-sm" role="status">{pendingBannerText(pending, { offline, lastError: pendingError })}</div>}
+              {app.queue.failed.length > 0 && <Link className="mb-3 block text-sm font-bold text-[var(--danger-strong)]" href={pathForView("settings")}>{app.queue.failed.length} 项未完成，前往同步中心处理</Link>}
+            </>}
             {offline && <OfflineBanner lastSyncedAt={lastSyncedAt} now={now} />}
             {readOnly && <div className="mb-4 rounded-2xl px-3 py-2 text-xs font-bold" style={{ background: "var(--surface-soft)", color: "var(--muted)" }}>只读账号:可以查看和搜索,不能新增或修改数据。</div>}
             {loading ? <LoadingView /> : !data ? (

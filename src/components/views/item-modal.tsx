@@ -25,11 +25,18 @@ import { guessItemType, ItemTypeGuess } from "@/lib/item-type-guess";
 import { ItemDraft, SavedItemTemplate, emptyDraft, compressImage, categories, units, itemTemplateStorageKey, dateInputValue, purchaseDatePresets, expiryDatePresets, purchaseAgeLabel, isMoneyInput, moneyValue, normalizedItemName, findCommonItemTemplate, request } from "../shared";
 import { Modal, ImageLightbox } from "./modals";
 import { localDateString, localDateOf } from "@/lib/local-date";
+import { compareDrafts } from "@/lib/item-conflict";
+import { ConflictReview } from "./conflict-review";
+
+function toDraft(item: Item): ItemDraft {
+  return { barcode: item.barcode ?? "", lotNumber: item.lotNumber ?? "", openedOn: item.openedOn ?? "", openDays: item.openDays?.toString() ?? "", serialNumber: item.serialNumber ?? "", warrantyUntil: item.warrantyUntil ?? "", loanedTo: item.loanedTo ?? "", returnOn: item.returnOn ?? "", name: item.name, category: item.category, type: item.type, quantity: item.quantity, minQuantity: item.minQuantity, remainingPercent: item.remainingPercent, unit: item.unit, price: item.price?.toString() ?? "", purchaseDate: localDateOf(item.purchaseDate), expiryDate: item.type === "CONSUMABLE" ? localDateOf(item.packageExpiry === undefined ? item.expiryDate : item.packageExpiry) : "", locationId: item.locationId ?? "", notes: item.notes ?? "", imageUrl: item.imageUrl ?? "", aiSummary: item.aiSummary ?? "", aiStorageAdvice: item.aiStorageAdvice ?? "", aiUsageAdvice: item.aiUsageAdvice ?? "", aiReplenishmentAdvice: item.aiReplenishmentAdvice ?? "" };
+}
+
 export function ItemModal({ accountId, defaults, onContinue, locations, allItems, item, onClose, onSaved, onCreate, aiAvailable = true, canConfigureAi = false, onConfigureAi }: { accountId?: string; defaults?: Partial<ItemDraft>; onContinue?: (defaults: Partial<ItemDraft>, queued: boolean) => void; locations: Location[]; allItems: Item[]; item: Item | null; onClose: () => void; onSaved: (info?: { queued?: boolean }) => void; onCreate?: (payload: Record<string, unknown>, name: string) => Promise<{ ok: boolean; queued?: boolean; message?: string }>; aiAvailable?: boolean; canConfigureAi?: boolean; onConfigureAi?: () => void }) {
   // A second click could still fire before the `saving` state renders, so the
   // guard is a ref: the first call wins and the duplicate returns immediately.
   const submittingRef = useRef(false);
-  const [draft, setDraft] = useState<ItemDraft>(() => item ? { barcode: item.barcode ?? "", lotNumber: item.lotNumber ?? "", openedOn: item.openedOn ?? "", openDays: item.openDays?.toString() ?? "", serialNumber: item.serialNumber ?? "", warrantyUntil: item.warrantyUntil ?? "", loanedTo: item.loanedTo ?? "", returnOn: item.returnOn ?? "", name: item.name, category: item.category, type: item.type, quantity: item.quantity, minQuantity: item.minQuantity, remainingPercent: item.remainingPercent, unit: item.unit, price: item.price?.toString() ?? "", purchaseDate: localDateOf(item.purchaseDate), expiryDate: item.type === "CONSUMABLE" ? localDateOf(item.packageExpiry === undefined ? item.expiryDate : item.packageExpiry) : "", locationId: item.locationId ?? "", notes: item.notes ?? "", imageUrl: item.imageUrl ?? "", aiSummary: item.aiSummary ?? "", aiStorageAdvice: item.aiStorageAdvice ?? "", aiUsageAdvice: item.aiUsageAdvice ?? "", aiReplenishmentAdvice: item.aiReplenishmentAdvice ?? "" } : { ...emptyDraft, ...defaults });
+  const [draft, setDraft] = useState<ItemDraft>(() => item ? toDraft(item) : { ...emptyDraft, ...defaults });
   const [scanProduct, setScanProduct] = useState(false);
   const knownProduct = draft.barcode ? allItems.find(row => row.barcode === draft.barcode && row.id !== item?.id) : undefined;
   const [allowAnalysis, setAllowAnalysis] = useState(false);
@@ -152,8 +159,8 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
     return () => window.clearTimeout(timer);
   }, [draft.name, draft.category, draft.unit, item, typeTouched]);
   // 首次渲染的草稿快照,用来判断「填过东西」;用 state 而不是 ref,避免渲染期读 ref。
-  const [initialDraft] = useState(draft);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initialDraft);
+
+  const dirty = JSON.stringify(draft) !== JSON.stringify(baseline) || !qtyText.trim() || Boolean(purchaseStore) || recordPurchase !== !item;
   const cacheKey = accountId && !item ? "guiwu:entry:" + accountId : "";
   const [recovery, setRecovery] = useState<{draft: ItemDraft; qty: string; store: string; record: boolean} | null>(() => {
     if (!cacheKey || defaults) return null;
@@ -203,7 +210,7 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
   const runAi = async (action: "identify" | "shelf_life") => { setAiLoading(true); setError(""); try { const result = await analyzeItem({ action, imageUrl: draft.imageUrl || null, hint: draft.name, item: { name: draft.name, category: draft.category, type: draft.type, quantity: draft.quantity, minQuantity: draft.minQuantity, unit: draft.unit, purchaseDate: draft.purchaseDate || null, expiryDate: draft.expiryDate || null, notes: draft.notes || null } }); applyAi(result.analysis); if (action === "shelf_life") setMoreOpen(true); } catch (e) { setError(e instanceof Error ? e.message : "AI 分析失败"); } finally { setAiLoading(false); } };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (submittingRef.current) return;
+    if (submittingRef.current || latest) return;
     // 校验全部放在上锁之前:否则非法单价那条 return 会把锁永久留在 true,
     // 之后改对了也点不动保存(见 output/findings/entry.md P1-3)。
     if (draft.barcode && !validTradeCode(draft.barcode)) { setError("商品条码无效，请核对位数和末位校验码"); return; }
@@ -245,7 +252,10 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
       }));
       await request("/api/items/" + base.id, { method: "PATCH", headers: { "x-item-version": base.updatedAt }, body: JSON.stringify({ ...changes, recordPurchase, purchaseStore }) });
     } catch (e) {
-      if (base && (e as { status?: number }).status === 409) void request<Item>("/api/items/" + base.id).then(setLatest).catch(() => undefined);
+      if (base && (e as { status?: number }).status === 409) {
+        try { setLatest(await request<Item>("/api/items/" + base.id, { cache: "no-store" })); }
+        catch { setHint("无法读取最新记录，请联网后重试"); }
+      }
       // 只有失败才释锁:成功时弹层正在退场,提前释锁会让第二次点击重复提交(P1-2)。
       submittingRef.current = false;
       setSaving(false);
@@ -456,18 +466,16 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
     {error && <p role="alert" className="m-0 rounded-xl p-2.5 text-sm" style={{ color: "var(--danger-strong)", background: "var(--surface-solid)" }}>{error}</p>}
     {!item && aiAvailable && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={allowAnalysis} onChange={e => setAllowAnalysis(e.target.checked)}/>保存后允许 AI 服务商分析名称、分类、数量、单位、提醒线、位置、日期和备注</label>}
     {!item && onContinue && <label className="flex min-h-11 items-center gap-2 text-sm font-bold"><input type="checkbox" className="size-5 accent-[var(--primary)]" checked={keepGoing} onChange={e => setKeepGoing(e.target.checked)} />保存后继续录入，保留位置和分类</label>}
-    {latest && <section className="surface p-4 text-sm" role="alert">
-      <strong>其他设备已更新 · {latest.name}</strong>
-      <p>当前库存 {latest.quantity} {latest.unit} · {latest.location?.name || "未设置位置"} · {localDateOf(latest.expiryDate) || "未设有效期"}</p>
-      <p>保留你改过的字段，其余沿用最新值。再次保存后生效。</p>
-      <button type="button" className="btn-ghost" onClick={() => {
-        const next = { ...baseline, ...Object.fromEntries(Object.keys(baseline).map(k => [k, latest[k as keyof Item] ?? ""])), openDays: latest.openDays?.toString() ?? "", price: latest.price?.toString() ?? "", expiryDate: localDateOf(latest.expiryDate), purchaseDate: localDateOf(latest.purchaseDate) } as ItemDraft;
-        const merged = { ...next };
-        for (const k of Object.keys(draft) as (keyof ItemDraft)[]) if (draft[k] !== baseline[k]) Object.assign(merged, { [k]: draft[k] });
-        setDraft(merged); setQtyText(String(merged.quantity)); setBaseline(next); setBase(latest); setLatest(null); setError(""); setMoreOpen(true);
-      }}>合并到表单并核对</button>
-    </section>}
-    {hint && !error && <p className="m-0 rounded-xl p-2.5 text-sm font-bold" style={{ background: "var(--success-soft)", color: "var(--success)" }}>{hint}</p>}<div className="sticky bottom-0 -mx-5 flex gap-2.5 border-t bg-[var(--surface-solid)] px-5 pb-1 pt-3 sm:-mx-6 sm:px-6" style={{ borderColor: "var(--hairline)" }}><button type="button" onClick={requestClose} className="btn-ghost min-h-11 flex-1">取消</button>{!item && <button type="button" onClick={saveAsTemplate} className="btn-ghost min-h-11 shrink-0 px-3" title="保存名称、分类、单位和常用设置">存为模板</button>}<button disabled={saving || uploading || aiLoading} className="btn-primary min-h-11 flex-1 disabled:opacity-60">{saving ? "保存中…" : item ? "保存修改" : keepGoing ? "保存并继续" : "快速保存"}</button></div>
+    {latest && <ConflictReview baseline={baseline} current={toDraft(latest)} mine={draft} locations={latest.location ? [latest.location, ...availableLocations] : availableLocations}
+      onApply={(choices) => {
+        const next = toDraft(latest);
+        const { merged } = compareDrafts(baseline, draft, next, choices);
+        setDraft(merged); setQtyText(String(merged.quantity)); setImageUrlDraft(merged.imageUrl);
+        if (latest.location && !availableLocations.some(l => l.id === latest.locationId)) setAvailableLocations([...availableLocations, latest.location]);
+        setBaseline(next); setBase(latest); setLatest(null); setError(""); setMoreOpen(true);
+        setHint("已更新表单，核对后再保存");
+      }} />}
+    {hint && !error && <p className="m-0 rounded-xl p-2.5 text-sm font-bold" style={{ background: "var(--success-soft)", color: "var(--success)" }}>{hint}</p>}<div className="sticky bottom-0 -mx-5 flex gap-2.5 border-t bg-[var(--surface-solid)] px-5 pb-1 pt-3 sm:-mx-6 sm:px-6" style={{ borderColor: "var(--hairline)" }}><button type="button" onClick={requestClose} className="btn-ghost min-h-11 flex-1">取消</button>{!item && <button type="button" onClick={saveAsTemplate} className="btn-ghost min-h-11 shrink-0 px-3" title="保存名称、分类、单位和常用设置">存为模板</button>}<button disabled={Boolean(latest) || saving || uploading || aiLoading} className="btn-primary min-h-11 flex-1 disabled:opacity-60">{saving ? "保存中…" : item ? "保存修改" : keepGoing ? "保存并继续" : "快速保存"}</button></div>
   </form></Modal>{scanProduct && <QrScannerModal title="扫描商品条码" hint="支持原生条码识别的设备可扫描 EAN 或 UPC。也可手动输入。" onClose={() => setScanProduct(false)} onDetect={code => {
     if (!validTradeCode(code)) return "unknown";
     set("barcode",code); setScanProduct(false); return "matched";

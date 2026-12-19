@@ -13,6 +13,8 @@ export type OutboxMethod = "POST" | "PATCH" | "DELETE";
 export type OutboxOperation = {
   /** 幂等键;服务端据此去重 */
   opId: string;
+  accountId?: string;
+  blocked?: boolean;
   method: OutboxMethod;
   url: string;
   body: unknown;
@@ -128,4 +130,11 @@ export function shouldQueue(status: number | null): boolean {
 /** 队列里最老的一条:重放要按顺序来,不然「先建后改」会乱。 */
 export function oldest(queue: readonly OutboxOperation[]): OutboxOperation | null {
   return queue.reduce<OutboxOperation | null>((best, row) => (!best || row.createdAt < best.createdAt ? row : best), null);
+}
+
+/** A rejected operation remains available for review without holding up the queue. */
+export function accountQueue(rows: readonly OutboxOperation[], accountId: string) {
+  const owned = rows.filter(row => accountId && row.accountId === accountId);
+  return { pending: owned.filter(row => !row.blocked), failed: owned.filter(row => row.blocked),
+    legacy: rows.filter(row => !row.accountId).length };
 }

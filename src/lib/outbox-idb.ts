@@ -21,6 +21,7 @@ function openDb(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "opId" });
     };
+
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("打不开离线队列"));
   });
@@ -30,9 +31,10 @@ function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRe
   return openDb().then((db) => new Promise<T>((resolve, reject) => {
     const tx = db.transaction(STORE, mode);
     const request = work(tx.objectStore(STORE));
-    request.onsuccess = () => resolve(request.result);
+
     request.onerror = () => reject(request.error ?? new Error("离线队列读写失败"));
-    tx.oncomplete = () => db.close();
+    tx.oncomplete = () => { db.close(); resolve(request.result); };
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("本机保存失败")); };
   }));
 }
 
@@ -44,12 +46,12 @@ export async function listOperations(): Promise<OutboxOperation[]> {
 }
 
 export async function putOperation(operation: OutboxOperation): Promise<void> {
-  if (!outboxSupported()) return;
+  if (!outboxSupported()) throw new Error("此浏览器无法保存离线操作");
   await run("readwrite", (store) => store.put(operation) as IDBRequest<IDBValidKey>);
 }
 
 export async function deleteOperation(opId: string): Promise<void> {
-  if (!outboxSupported()) return;
+  if (!outboxSupported()) throw new Error("此浏览器无法保存离线操作");
   await run("readwrite", (store) => store.delete(opId) as IDBRequest<undefined>);
 }
 

@@ -12,6 +12,8 @@ type Context = { params: Promise<{ id: string }> };
 export async function POST(request: Request, { params }: Context) {
   try {
     const user = await requireWritableUser();
+    const owner = request.headers.get("x-guiwu-account");
+    if (owner && owner !== user.id) return NextResponse.json({ error: "账号已切换，请刷新后使用原账号同步" }, { status: 409 });
     const { id } = await params;
     // 客户端(含离线队列重放)带上唯一操作号:同一个号只扣一次。
     const opId = normalizeOpId(request.headers.get("x-guiwu-op-id"));

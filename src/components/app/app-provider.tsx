@@ -9,7 +9,7 @@ import { ReadOnlyContext, View, ThemeMode, ItemQuickFilter, compressImage, retur
 import { pathForTarget, pathForView, viewForPath } from "@/components/app/routes";
 import { isCountUnit, isLiquidConsumable } from "@/lib/item-metrics";
 import { pickVisibleItems } from "@/lib/item-visibility";
-import { isRetryable, makeOperation, oldest, shouldAttemptNow, shouldQueue, type OutboxOperation } from "@/lib/outbox-core";
+import { accountQueue, isRetryable, makeOperation, oldest, shouldAttemptNow, shouldQueue, type OutboxOperation } from "@/lib/outbox-core";
 import { deleteOperation, listOperations, putOperation } from "@/lib/outbox-idb";
 import { localDateString } from "@/lib/local-date";
 import { parseAutoBackupMarker, serializeAutoBackupMarker, shouldAttemptAutoBackup } from "@/lib/auto-backup-schedule";
@@ -109,9 +109,13 @@ function useAppState() {
   // 不是「我们什么时候联过网」—— 有网却一直没刷新时,两者能差很远。
   const [offline, setOffline] = useState(false);
   /** 待同步的离线操作条数(徽章上显示的就是它)。 */
-  const [pending, setPending] = useState(0);
-  // 队列里最老那条的最后一次错误 —— 横幅据此说明「为什么还没发出去」(见 pendingBannerText)
-  const [pendingError, setPendingError] = useState<string | null>(null);
+  const [queueRows, setQueueRows] = useState<OutboxOperation[]>([]);
+  const [queueError, setQueueError] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const sending = useRef(false);
+  const queue = accountQueue(queueRows, accountId);
+  const pending = queue.pending.length;
+  const pendingError = oldest(queue.pending)?.lastError ?? null;
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const pendingLoad = useRef<Promise<void> | null>(null);
 
@@ -415,62 +419,60 @@ function useAppState() {
   };
 
   const refreshQueue = useCallback(async () => {
-    const rows = await listOperations().catch(() => [] as OutboxOperation[]);
-    setPending(rows.length);
-    setPendingError(oldest(rows)?.lastError ?? null);
+    try { setQueueRows(await listOperations()); setQueueError(""); }
+    catch { setQueueError("无法读取本机队列，请检查浏览器存储权限"); }
   }, []);
 
-  /**
-   * 把待发队列里的操作按顺序发出去。
-   *
-   * 「队列优先」:用户点一下就先入队(离线也一样),能发就顺手发掉 —— 于是**离线与在线走同一条路**,
-   * 界面不需要去分辨「这是网络错还是服务端拒绝」。判断交给 outbox-core 的纯函数:
-   * 可重试的留在队列里等下一次,不可重试的**立刻出队并说清原因**(否则一条 400 会把队列永远卡在第一格)。
-   * 每条都带自己的 opId,服务端见过就回上次的结果 —— 重放不会多扣一件。
-   */
-  const flushQueue = useCallback(async (options: { respectBackoff?: boolean } = {}) => {
-    const queue = await listOperations().catch(() => [] as OutboxOperation[]);
-    if (queue.length === 0) { setPending(0); return; }
-    setPending(queue.length);
-    let row = oldest(queue);
-    while (row) {
-      // 定时重试要按 attempts 退避(1s/2s/4s…上限 60s),否则上游持续 500 时会每 30 秒硬打一次;
-      // 但「刚恢复联网」「用户手动重试」这类事件不排队等(那是明确的重试信号)。
-      if (options.respectBackoff && !shouldAttemptNow(row)) break;
-      try {
-        await request(row.url, { method: row.method, body: row.body === null ? undefined : JSON.stringify(row.body), headers: { "x-guiwu-op-id": row.opId } });
-        await deleteOperation(row.opId);
-      } catch (error) {
-        const status = typeof (error as { status?: number })?.status === "number" ? (error as { status: number }).status : null;
-        if (isRetryable(status)) {
-          // 留在队列里,等下一次到点再试;记下次数、时刻与最后一次的错,便于界面说明与退避
-          await putOperation({ ...row, attempts: row.attempts + 1, lastAttemptAt: Date.now(), lastError: error instanceof Error ? error.message : "发送失败" });
-          break;
+  const flushQueue = useCallback(async (options: { respectBackoff?: boolean; retryId?: string } = {}) => {
+    if (!accountId || sending.current) return;
+    sending.current = true;
+    setSyncing(true);
+    try {
+      const send = async () => {
+        const rows = accountQueue(await listOperations(), accountId);
+        const work = options.retryId ? rows.failed.filter(r => r.opId === options.retryId) : rows.pending;
+        let changed = false;
+        for (const row of work) {
+          if (options.respectBackoff && !shouldAttemptNow(row)) break;
+          try {
+            await request(row.url, { method: row.method, body: row.body === null ? undefined : JSON.stringify(row.body),
+              headers: { "x-guiwu-op-id": row.opId, "x-guiwu-account": accountId } });
+          } catch (error) {
+            const status = (error as { status?: number })?.status ?? null;
+            const blocked = !isRetryable(status) && status !== 401;
+            const lastError = error instanceof Error ? error.message : "发送失败";
+            await putOperation({ ...row, attempts: row.attempts + 1, lastAttemptAt: Date.now(), lastError, blocked });
+            if (!blocked) break;
+            setToast(row.label + " 未完成，已保留在同步中心");
+            changed = true;
+            continue;
+          }
+          await deleteOperation(row.opId);
+          changed = true;
         }
-        // 服务端明确拒绝:出队并说清楚,免得它把后面的操作全堵住
-        await deleteOperation(row.opId);
-        setToast(`${row.label} 没做成:${error instanceof Error ? error.message : "被服务端拒绝"}`);
-      }
-      const rest = await listOperations().catch(() => [] as OutboxOperation[]);
-      setPending(rest.length);
-      row = oldest(rest);
-    }
-    setPending((await listOperations().catch(() => [] as OutboxOperation[])).length);
-    await refreshQueue();
-    await refresh();
-  }, [refresh, refreshQueue]);
+        if (changed) await refresh();
+      };
+      if (navigator.locks) await navigator.locks.request("guiwu-outbox", send);
+      else await send();
+      await refreshQueue();
+    } catch { setQueueError("同步中断，请检查本机存储后重试"); }
+    finally { sending.current = false; setSyncing(false); }
+  }, [accountId, refresh, refreshQueue]);
 
   // 进入页面、恢复联网、以及每 30 秒各试一次(离线时这些尝试都会安静地留在队列里)
   useEffect(() => {
     // 首次读队列**延后一个 tick**:effect 里同步 setState 会触发级联渲染(lint 直接拦下了这一条),
     // 而且队列是 I/O,本来也不该卡着首帧。
-    const initial = window.setTimeout(() => { void refreshQueue(); }, 0);
+    const initial = window.setTimeout(() => {
+      if (accountId && navigator.onLine) void flushQueue({ respectBackoff: true });
+      else void refreshQueue();
+    }, 0);
     const onOnline = () => { void flushQueue(); };
     // 周期重试要按退避来(见 outbox-core 的 shouldAttemptNow);恢复联网是明确的重试信号,不等。
     const timer = window.setInterval(() => { void flushQueue({ respectBackoff: true }); }, 30_000);
     window.addEventListener("online", onOnline);
     return () => { window.clearTimeout(initial); window.removeEventListener("online", onOnline); window.clearInterval(timer); };
-  }, [flushQueue, refreshQueue]);
+  }, [accountId, flushQueue, refreshQueue]);
 
   const closeModal = () => { setModal(null); setEditing(null); setEditingLocation(null); };
 
@@ -480,9 +482,10 @@ function useAppState() {
       return;
     }
     if (item.quantity <= 0) return;
+    if (!accountId) { setToast("尚未确认账号，请联网后重试"); return; }
     const operation = makeOperation({ method: "POST", url: `/api/items/${item.id}/consume`, label: `消耗 1 ${item.unit} · ${item.name}` });
     // 队列优先:先记下来(离线不丢),再立刻试着发。界面先乐观减一,用户马上看到反馈。
-    await putOperation(operation);
+    try { await putOperation({ ...operation, accountId }); } catch { setToast("本机存储不可用，未扣减库存"); return; }
     setData((current) => current ? { ...current, items: current.items.map((entry) => entry.id === item.id ? { ...entry, quantity: Math.max(0, entry.quantity - 1) } : entry) } : current);
     setToast(`${item.name} 已记下,联网后自动同步`);
     setToastAction(null);
@@ -581,13 +584,15 @@ function useAppState() {
   const addItem = async (payload: Record<string, unknown>, name: string) => {
     const operation = makeOperation({ method: "POST", url: "/api/items", body: payload, label: `录入物品 · ${name}` });
     try {
-      await request(operation.url, { method: "POST", body: JSON.stringify(payload), headers: { "x-guiwu-op-id": operation.opId } });
+      await request(operation.url, { method: "POST", body: JSON.stringify(payload), headers: { "x-guiwu-op-id": operation.opId, "x-guiwu-account": accountId } });
       await refresh();
       return { ok: true as const, queued: false };
     } catch (error) {
       const status = typeof (error as { status?: number })?.status === "number" ? (error as { status: number }).status : null;
       if (!shouldQueue(status)) return { ok: false as const, message: error instanceof Error ? error.message : "保存失败" };
-      await putOperation(operation);
+      if (!accountId) return { ok: false as const, message: "账号尚未确认，请联网后重试" };
+      try { await putOperation({ ...operation, accountId }); }
+      catch { return { ok: false as const, message: "无法保存离线操作，请检查浏览器存储权限" }; }
       setToast(`「${name}」已记下,联网后自动录入`);
       setToastAction(null);
       await refreshQueue();
@@ -599,7 +604,7 @@ function useAppState() {
     const body = { name: input.name, quantity: input.quantity, unit: input.unit, priority: 1, source: "manual" };
     const operation = makeOperation({ method: "POST", url: "/api/shopping", body, label: `加入采购清单 · ${input.name}` });
     try {
-      await request(operation.url, { method: "POST", body: JSON.stringify(body), headers: { "x-guiwu-op-id": operation.opId } });
+      await request(operation.url, { method: "POST", body: JSON.stringify(body), headers: { "x-guiwu-op-id": operation.opId, "x-guiwu-account": accountId } });
       setToast(`「${input.name}」已加入采购清单`);
       await refresh();
       return { ok: true as const };
@@ -607,7 +612,9 @@ function useAppState() {
       const status = typeof (error as { status?: number })?.status === "number" ? (error as { status: number }).status : null;
       // 拿不到响应才算"离线待发";服务端明确拒绝(校验不过等)把原话交给弹窗,别入队
       if (!shouldQueue(status)) return { ok: false as const, message: error instanceof Error ? error.message : "加入清单失败" };
-      await putOperation(operation);
+      if (!accountId) return { ok: false as const, message: "账号尚未确认，请联网后重试" };
+      try { await putOperation({ ...operation, accountId }); }
+      catch { return { ok: false as const, message: "无法保存离线操作，请检查浏览器存储权限" }; }
       setToast(`「${input.name}」已记下,联网后自动加入采购清单`);
       setToastAction(null);
       await refreshQueue();
@@ -683,7 +690,7 @@ function useAppState() {
     chatOpen, setChatOpen, chatSeed, setChatSeed, openChatWith, showWelcome, dismissWelcome,
     toast, toastAction, setToast,
     openEdit, openDetail, uploadItemImage, duplicateItem, copyText, removeShopping, consume, pending, pendingError,
-    updateRemaining, flushQueue, removeItem, mergeItems, pauseRestock, addRestockSuggestion, addItem, addShoppingItem, toggleShopping, toggleFavoriteShopping,
+    queue, queueError, syncing, refreshQueue, updateRemaining, flushQueue, removeItem, mergeItems, pauseRestock, addRestockSuggestion, addItem, addShoppingItem, toggleShopping, toggleFavoriteShopping,
     toggleTask, deleteTask,
   };
 }

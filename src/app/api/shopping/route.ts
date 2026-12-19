@@ -27,6 +27,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireWritableUser();
+    const owner = request.headers.get("x-guiwu-account");
+    if (owner && owner !== user.id) return NextResponse.json({ error: "账号已切换，请刷新后使用原账号同步" }, { status: 409 });
     const data = shoppingSchema.parse(await request.json());
     // 客户端(含离线队列重放)带的唯一操作号:同一个号只建一次。
     // 这条路径尤其需要它 —— 离线时记下的采购项会在恢复网络后重放,
