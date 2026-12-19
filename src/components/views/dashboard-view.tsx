@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  AlertTriangle, Bot, Boxes, ChevronDown, ChevronRight, CircleAlert, LayoutGrid, List, QrCode, ShoppingBasket, Sparkles, WalletCards, Zap,
+  Images, AlertTriangle, Bot, Boxes, ChevronDown, ChevronRight, CircleAlert, LayoutGrid, List, QrCode, ShoppingBasket, Sparkles, WalletCards, Zap,
   Package,
   CalendarDays, Snowflake, Warehouse, ShieldCheck, CalendarClock } from "lucide-react";
 import { useContext, useEffect, useState } from "react";
@@ -23,7 +23,7 @@ import { ReadOnlyContext, View, expiryDays, expiryDateLabel, expiryAdvice, expir
 import { useConfirm } from "@/components/confirm-dialog";
 import { ContextMenu, useContextMenu, type ContextMenuItem } from "@/components/context-menu";
 import { copyToClipboard } from "@/lib/clipboard";
-import { ItemCard } from "./items-view";
+import { CatalogEntry, ItemCard } from "./items-view";
 import { localDateString, localDateOf } from "@/lib/local-date";
 import { inDaysPhrase, isExpiringUrgentDays } from "@/lib/expiry-status";
 export function DashboardView({ data, forecastItems, now, lowStock, expiring, expired, pending, totalValue, onNavigate, onEdit, onOpenDetail, onImageUpload, onDuplicate, onConsume, onDelete, onAddRestock, onQr, onAi, onAlerts, onCreate, onMerge, aiAvailable = false, onOpenCategory }: { data: DashboardData; /**
@@ -79,14 +79,14 @@ export function DashboardView({ data, forecastItems, now, lowStock, expiring, ex
   const act = (item: Item, doLabel: string, doIt: () => void) => (readOnly
     ? { action: "查看这件", run: () => onOpenDetail(item) }
     : { action: doLabel, run: doIt });
-  const [recentView, setRecentView] = useState<"cards" | "list">("list");
+  const [recentView, setRecentView] = useState<"cards" | "list" | "photos">("list");
   useEffect(() => {
     const saved = localStorage.getItem("home-inventory-recent-view-v2");
-    if (saved !== "cards" && saved !== "list") return;
+    if (saved !== "cards" && saved !== "list" && saved !== "photos") return;
     const frame = requestAnimationFrame(() => setRecentView(saved));
     return () => cancelAnimationFrame(frame);
   }, []);
-  const changeRecentView = (next: "cards" | "list") => { setRecentView(next); localStorage.setItem("home-inventory-recent-view-v2", next); };
+  const changeRecentView = (next: "cards" | "list" | "photos") => { setRecentView(next); localStorage.setItem("home-inventory-recent-view-v2", next); };
   // 「需要补货」那一句的说明文字(首屏与下面那一行共用一个口径)。
   // 按**真正触发的那条线**说:液体也可能是数量不够,而「余量只剩 100%」这种话谁也不该看到。
   const lowStockDetail = (item: Item) => (lowStockTrigger(item) === "liquid"
@@ -161,13 +161,16 @@ export function DashboardView({ data, forecastItems, now, lowStock, expiring, ex
         title="最近更新"
         actions={<>
           <div className="flex gap-1 rounded-xl p-1" style={{ background: "var(--surface-soft)" }}>
-            <button data-testid="recent-view-cards" onClick={() => changeRecentView("cards")} className="grid size-11 place-items-center rounded-lg sm:size-10" style={recentView === "cards" ? { background: "var(--surface-solid)", color: "var(--primary)", boxShadow: "0 1px 4px rgba(0,0,0,.08)" } : { color: "var(--muted)" }} aria-label="卡片显示" title="卡片显示"><LayoutGrid size={15} /></button>
-            <button data-testid="recent-view-list" onClick={() => changeRecentView("list")} className="grid size-11 place-items-center rounded-lg sm:size-10" style={recentView === "list" ? { background: "var(--surface-solid)", color: "var(--primary)", boxShadow: "0 1px 4px rgba(0,0,0,.08)" } : { color: "var(--muted)" }} aria-label="列表显示" title="列表显示"><List size={16} /></button>
+            <button type="button" aria-label="照片墙显示" title="照片墙显示" aria-pressed={recentView === "photos"} className="grid size-10 place-items-center rounded-lg aria-pressed:bg-[var(--surface-solid)] aria-pressed:text-[var(--primary)]" onClick={() => changeRecentView("photos")}><Images size={16}/></button>
+            <button data-testid="recent-view-cards" aria-pressed={recentView === "cards"} onClick={() => changeRecentView("cards")} className="grid size-11 place-items-center rounded-lg sm:size-10" style={recentView === "cards" ? { background: "var(--surface-solid)", color: "var(--primary)", boxShadow: "0 1px 4px rgba(0,0,0,.08)" } : { color: "var(--muted)" }} aria-label="卡片显示" title="卡片显示"><LayoutGrid size={15} /></button>
+            <button data-testid="recent-view-list" aria-pressed={recentView === "list"} onClick={() => changeRecentView("list")} className="grid size-11 place-items-center rounded-lg sm:size-10" style={recentView === "list" ? { background: "var(--surface-solid)", color: "var(--primary)", boxShadow: "0 1px 4px rgba(0,0,0,.08)" } : { color: "var(--muted)" }} aria-label="列表显示" title="列表显示"><List size={16} /></button>
           </div>
           <button onClick={() => onNavigate("items")} className="flex min-h-11 items-center gap-1 px-1 text-xs font-bold sm:min-h-10" style={{ color: "var(--primary)" }}>查看全部<ChevronRight size={14} /></button>
         </>}
       >
-        {recentView === "cards"
+        {recentView === "photos" && data.items.length > 0
+          ? <div className="inventory-gallery">{data.items.slice(0,6).map(item => <CatalogEntry key={item.id} item={item} onOpen={() => onOpenDetail(item)} />)}</div>
+          : recentView === "cards"
           ? <div data-testid="recent-cards" className="grid gap-3 sm:grid-cols-2">{data.items.slice(0, 6).map((item) => <ItemCard key={item.id} item={item} onEdit={() => onEdit(item)} onOpenDetail={() => onOpenDetail(item)} onImageUpload={(file) => onImageUpload(item, file)} onDuplicate={() => onDuplicate(item)} onConsume={() => onConsume(item)} onQr={() => onQr(item)} onAi={() => onAi(item)} compact />)}{data.items.length === 0 && <div className="sm:col-span-2"><Empty icon={Boxes} title="还没有物品" text="录入第一件物品后,这里会按更新时间列出最近变动的物品。" action={undefined} /></div>}</div>
           : <div data-testid="recent-list" className="min-w-0">{data.items.slice(0, 6).map((item) => <RecentItemRow key={item.id} item={item} onEdit={() => onEdit(item)} onOpenDetail={() => onOpenDetail(item)} onQr={() => onQr(item)} onAi={() => onAi(item)} />)}{data.items.length === 0 && <div className="sm:col-span-2"><Empty icon={Boxes} title="还没有物品" text="录入第一件物品后,这里会按更新时间列出最近变动的物品。" action={readOnly ? undefined : <button type="button" className="btn-ghost" onClick={onCreate}>录入第一件物品</button>} /></div>}</div>}
       </Panel>
@@ -191,7 +194,7 @@ export function DashboardView({ data, forecastItems, now, lowStock, expiring, ex
         <details className="surface group p-4 sm:p-5">
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl [&::-webkit-details-marker]:hidden md:min-h-10">
             <span className="grid size-10 shrink-0 place-items-center rounded-2xl" style={{ background: "var(--surface-soft)", color: "var(--muted)" }}><WalletCards size={18} /></span>
-            <span className="min-w-0 flex-1"><b className="block text-sm">家庭消费</b><span className="mt-0.5 block text-xs muted">本月支出、分类与消耗趋势</span></span>
+            <span className="min-w-0 flex-1"><b className="block text-sm">家庭消费</b><span className="mt-0.5 block text-xs muted">本月支出 ¥{data.finance.currentMonthTotal.toFixed(2)}</span></span>
             <span className="grid size-8 shrink-0 place-items-center rounded-full muted transition-transform group-open:rotate-180"><ChevronDown size={17} /></span>
           </summary>
           <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--hairline)" }}>
@@ -205,7 +208,7 @@ export function DashboardView({ data, forecastItems, now, lowStock, expiring, ex
         <details className="surface group p-4 sm:p-5">
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl [&::-webkit-details-marker]:hidden md:min-h-10">
             <span className="grid size-10 shrink-0 place-items-center rounded-2xl" style={{ background: "var(--primary-soft)", color: "var(--primary)" }}><Boxes size={18} /></span>
-            <span className="min-w-0 flex-1"><b className="block text-sm">库存分布</b><span className="mt-0.5 block text-xs muted">家里的东西都集中在哪一类</span></span>
+            <span className="min-w-0 flex-1"><b className="block text-sm">库存分布</b><span className="mt-0.5 block text-xs muted">{new Set(data.items.map(row => row.category)).size} 类，共 {data.items.length} 条记录</span></span>
             <ChevronDown size={17} className="shrink-0 transition group-open:rotate-180" style={{ color: "var(--muted)" }} />
           </summary>
           <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--hairline)" }}>
@@ -218,7 +221,7 @@ export function DashboardView({ data, forecastItems, now, lowStock, expiring, ex
         <details className="surface group p-4 sm:p-5">
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl [&::-webkit-details-marker]:hidden md:min-h-10">
             <span className="grid size-10 shrink-0 place-items-center rounded-2xl" style={{ background: "var(--warning-soft)", color: "var(--warning)" }}><CalendarDays size={18} /></span>
-            <span className="min-w-0 flex-1"><b className="block text-sm">到期日历</b><span className="mt-0.5 block text-xs muted">按月查看哪天有物品到期</span></span>
+            <span className="min-w-0 flex-1"><b className="block text-sm">到期日历</b><span className="mt-0.5 block text-xs muted">未来 7 天内到期 {data.items.filter(row => row.expiryDate && expiryDays(row, now) >= 0 && expiryDays(row, now) <= 7).length} 件，已过期 {expired.length} 件</span></span>
             <ChevronDown size={17} className="shrink-0 transition group-open:rotate-180" style={{ color: "var(--muted)" }} />
           </summary>
           <div className="mt-3">
@@ -343,7 +346,7 @@ export function RecentItemRow({ item, onEdit, onOpenDetail, onQr, onAi }: { item
     title={<span className="flex min-w-0 items-center gap-1.5">{item.imageUrl
       ? <span className="size-5 shrink-0 rounded-md bg-cover bg-center" style={{ backgroundImage: `url(${item.imageUrl})` }} />
       : <span className="grid size-5 shrink-0 place-items-center" style={{ color: "var(--muted)" }}><CategoryIcon size={15} /></span>}<span className="truncate">{item.name}</span>{ai.hasHighlights && <Sparkles size={12} className="shrink-0" style={{ color: "var(--primary)" }} />}</span>}
-    meta={`${item.location?.name || "未设置位置"} · ${item.category}${ai.summary ? ` · ${ai.summary}` : ai.storage ? ` · ${ai.storage}` : ""}`}
+    meta={[item.location?.name || "未设置位置", item.expiryDate ? expiryDateLabel(item) : item.category].join(" · ")}
     trailing={<span className="flex shrink-0 items-center gap-1.5">
       <span className="text-right text-sm font-black">{item.quantity}<span className="ml-1 text-xs font-normal muted">{item.unit}</span></span>
       {/* 这两个是真正的按钮:此前写成带 aria-label 的 <span onClick>,既是「点得到但 Tab 到不了」,

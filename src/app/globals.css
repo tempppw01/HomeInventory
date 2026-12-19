@@ -689,11 +689,12 @@ body:has([role="dialog"][aria-modal="true"]) .assistant-fab {
   .stock-room > header {margin-bottom:10px;align-items:center}
   .stock-room > header p {display:none}
   .stock-room > header h1 {font-size:1.2rem}
-  .stock-room > header [aria-pressed] {display:none}
+  .stock-room > header {flex-wrap:wrap;row-gap:6px}
   .stock-room > header + div > * {margin-block-end:10px}
   .stock-grid {gap:9px}
   .stock-grid .surface {padding:10px 12px}
   .stock-grid .file-label {width:40px;height:40px}
+
   .stock-room .browse-rail {margin-bottom:10px}
 }
 
@@ -719,4 +720,77 @@ body:has([role="dialog"][aria-modal="true"]) .assistant-fab {
   .item-editor [data-form-row] {gap:6px;padding-inline:8px}
   .item-editor [data-form-row] > span:first-child {width:72px}
   .item-editor .input {padding-inline:7px}
+}
+
+/* 物品浏览的多元视图：照片墙强调识别，到期轴强调时间，表格强调批量核对。 */
+.view-picker { display:flex; gap:3px; padding:3px; border:1px solid var(--hairline); border-radius:13px; background:var(--surface-soft); }
+.view-picker button { display:inline-flex; align-items:center; gap:5px; min-height:34px; padding:5px 8px; border-radius:9px; color:var(--muted); font-size:11px; font-weight:800; }
+.view-picker button[aria-pressed="true"] { color:var(--primary-strong); background:var(--surface-solid); box-shadow:0 1px 5px color-mix(in srgb,var(--foreground) 12%,transparent); }
+.view-picker button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.ledger { border:1px solid var(--hairline); }
+.ledger th button { display:inline-flex; align-items:center; gap:4px; font-weight:800; }
+.date-mark { display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px; }
+.date-mark[data-tone="warning"] { color:var(--warning-strong); }
+.date-mark[data-tone="danger"] { color:var(--danger); }
+.date-mark b { border-radius:999px; padding:2px 6px; background:var(--warning-soft); font-size:10px; }
+.date-mark[data-tone="danger"] b { background:var(--danger-soft); }
+.date-track { display:grid; gap:6px; }
+.date-track > div > h3 { margin:10px 0 0; padding:8px 12px; border-left:3px solid var(--primary); color:var(--primary-strong); font-size:13px; }
+.catalog-entry { display:grid; grid-template-columns:86px minmax(0,1fr) auto auto; align-items:center; gap:12px; width:100%; min-height:84px; padding:8px; border:1px solid var(--hairline); border-radius:16px; background:var(--surface-solid); text-align:left; transition:border-color var(--motion-base),transform var(--motion-base),box-shadow var(--motion-base); }
+.catalog-entry:hover,.catalog-entry:focus-visible { border-color:var(--primary);  box-shadow:0 7px 20px color-mix(in srgb,var(--primary) 10%,transparent); outline:2px solid var(--primary);outline-offset:2px; }
+.catalog-cover { position:relative; display:grid; place-items:center; height:68px; overflow:hidden; border-radius:11px; color:var(--primary); background:var(--surface-soft); }
+.catalog-cover[data-family="食品"],.catalog-cover[data-family="饮品"] { color:var(--warning-strong); background:var(--warning-soft); }
+.catalog-cover[data-family="医药"] { color:var(--danger); background:var(--danger-soft); }
+.catalog-cover img { width:100%; height:100%; object-fit:cover; }
+.catalog-cover > span { position:absolute; right:4px; bottom:4px; border-radius:999px; padding:2px 5px; color:var(--foreground); background:color-mix(in srgb,var(--surface-solid) 85%,transparent); font-size:12px; font-weight:800; }
+.catalog-info { display:grid; min-width:0; gap:4px; }
+.catalog-info strong { overflow:hidden; font-size:14px; text-overflow:ellipsis; white-space:nowrap; }
+.catalog-info small { overflow:hidden; color:var(--muted); font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
+.catalog-qty { color:var(--foreground); font-size:13px; font-weight:900; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.catalog-tick { display:grid; place-items:center; width:26px; height:26px; border:1px solid var(--border); border-radius:8px; }
+@media (max-width:620px) { .view-picker button { padding-inline:6px; } .view-picker button span { display:none; } .catalog-entry { grid-template-columns:64px minmax(0,1fr) auto; gap:9px; } .catalog-cover { height:56px; } .catalog-entry .date-mark { grid-column:2 / -1; font-size:11px; } }
+
+.inventory-gallery {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:14px}
+.catalog-entry {position:relative;min-width:0;color:var(--foreground);font-variant-numeric:tabular-nums}
+.catalog-entry[aria-pressed=true] {border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
+.catalog-tick {position:absolute;top:10px;left:10px;background:var(--surface-solid);color:var(--primary)}
+.catalog-cover {background:radial-gradient(circle at 50% 48%,var(--surface-solid) 0 28%,transparent 29%),var(--primary-soft)}
+.catalog-cover:is([data-family="清洁"],[data-family="日用"]) {color:var(--success);background-color:var(--success-soft)}
+.catalog-cover:is([data-family="家电"],[data-family="数码"]) {color:var(--foreground);background-color:var(--surface-soft)}
+.catalog-cover img {position:absolute;inset:0;transition:transform .3s ease}
+.catalog-cover > span {background:var(--surface-solid);max-width:90%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;bottom:8px;right:8px;padding:3px 8px}
+.inventory-gallery .catalog-entry {grid-template-columns:minmax(0,1fr) auto;align-content:start;height:100%;gap:8px;padding:6px 6px 12px}
+.inventory-gallery .catalog-cover {grid-column:1/-1;height:auto;aspect-ratio:4/3}
+.inventory-gallery .catalog-info {padding-left:5px}
+.inventory-gallery .catalog-qty {align-self:start;padding-right:5px;max-width:9ch;white-space:normal;overflow-wrap:anywhere}
+.inventory-gallery .date-mark {grid-column:1/-1;padding-inline:5px}
+.date-mark,.catalog-info small,.date-mark b {font-size:12px}
+.date-track {border-left:1px solid var(--border);margin-left:6px;padding-left:14px}
+.date-track h3 {position:relative}
+.date-track h3::before {content:"";position:absolute;top:calc(50% - 5px);left:-23px;width:10px;height:10px;border-radius:50%;background:var(--primary)}
+.date-track .catalog-entry {min-height:58px;grid-template-columns:44px minmax(0,1fr) auto minmax(105px,auto)}
+.date-track .catalog-cover {height:44px}
+.date-track svg {max-width:23px}
+.date-track .date-mark {justify-content:end}
+.ledger {max-height:70vh;max-width:100%}
+.ledger th {position:sticky;top:0;z-index:1}
+.ledger th[aria-sort] {color:var(--primary-strong);background:var(--primary-soft)}
+.ledger th button {min-height:36px}
+.ledger th:not([aria-sort]) svg {opacity:.55}
+.ledger td:first-child {position:sticky;left:0;background:var(--surface-solid)}
+.ledger th:first-child {left:0;z-index:2}
+.view-picker button {min-width:36px;justify-content:center;font-size:12px}
+@media(max-width:1000px){.view-picker button span {display:none}.view-picker button {min-height:38px}}
+@media(max-width:767px){
+  .ledger :is(th,td) {white-space:nowrap;padding:6px 10px;border-bottom:1px solid var(--hairline)}
+  .ledger th {background:var(--surface-soft)}
+  .ledger td:first-child {white-space:normal;min-width:100px;max-width:36vw;overflow-wrap:anywhere}
+  .inventory-gallery {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .inventory-gallery .catalog-qty {grid-column:1/-1;padding-left:5px;max-width:none}
+  .date-track .catalog-entry {grid-template-columns:42px minmax(0,1fr) auto;gap:4px 8px}
+  .date-track .date-mark {grid-column:2/-1;justify-content:start}
+  .date-track .catalog-qty {max-width:8ch;overflow-wrap:anywhere;white-space:normal}
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+  :root:not([data-motion="reduced"]) .inventory-gallery .catalog-entry:hover img {transform:scale(1.045)}
 }

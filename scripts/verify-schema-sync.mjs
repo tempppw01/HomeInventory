@@ -75,7 +75,7 @@ check("同名字段的清单一致", fieldDiffs.length === 0, fieldDiffs.join(" 
 // 所以在这里做静态守卫:名字里带 Json 的字段,MySQL 上必须声明清楚它能装多长。
 const mysqlText = readFileSync(MYSQL, "utf8");
 const jsonFields = [];
-for (const line of mysqlText.split("\n")) {
+for (const line of mysqlText.split(/\r?\n/)) {
   const match = line.match(/^\s+(\w*Json\w*)\s+String(\?|\[\])?\s*(.*)$/i);
   if (!match) continue;
   jsonFields.push({ name: match[1], declared: (match[3] || "").trim(), ok: /@db\.(Text|MediumText|LongText|VarChar\(\d{4,}\))/.test(match[3] || "") });

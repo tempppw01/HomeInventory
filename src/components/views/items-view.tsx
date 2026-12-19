@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
-import { BellOff, BellRing, Check, CheckSquare, ChevronDown, Copy, Download, ImagePlus, Minus, MoreHorizontal, Package, Pencil, Pill, Printer, QrCode, Search, ShoppingBasket, Sparkles, Trash2, X } from "lucide-react";
+import { LayoutGrid, Images, Table2, CalendarRange, ArrowDown, ArrowUp, BellOff, BellRing, Check, CheckSquare, ChevronDown, Copy, Download, ImagePlus, Minus, MoreHorizontal, Package, Pencil, Pill, Printer, QrCode, Search, ShoppingBasket, Sparkles, Trash2, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { categoryIconMap } from "@/components/shared";
 import type { Item, Location, ShoppingItem } from "@/types";
@@ -55,7 +55,19 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
   const preview = selectedItems.slice(0, 4).map(i => i.name + " × " + i.quantity + i.unit).join("、") + (selectedItems.length > 4 ? " 等" : "");
   const unavailable = !selected.size || selected.size > 100 || selectedItems.length !== selected.size;
   const toggle = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-  const [table, setTable] = useState(false);
+  const [view, setView] = useState<InventoryView>(() => {
+    if (typeof window === "undefined") return "cards";
+    try {
+      const saved = localStorage.getItem("guiwu.inventory.view");
+      return views.find(v => v.id === saved)?.id ?? "cards";
+    } catch { return "cards"; }
+  });
+  const table = view === "table";
+  const calendar = view === "calendar";
+  const selectView = (next: InventoryView) => {
+    setView(next);
+    try { localStorage.setItem("guiwu.inventory.view", next); } catch { /* 会话内仍可切换 */ }
+  };
   const selectVisible = () => setSelected(new Set(shownItems.map((item) => item.id)));
 
   // 列表分批渲染:一次只挂载 PAGE_SIZE 张卡片,滚到底部自动追加(也有「加载更多」兜底按钮)。
@@ -80,8 +92,8 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
   if (page.key !== queryKey) setPage({ key: queryKey, count: PAGE_SIZE });
   // 「只看需冷藏」叠加在类型/分类之上,不影响原有筛选状态。
   // 先按用户选的顺序排,再叠加「只看需冷藏」,最后交给分批渲染。
-  const sortedItems = sortItems(items, sortMode);
-  const sortedUsedUpItems = sortItems(usedUpItems, sortMode);
+  const sortedItems = sortItems(items, calendar ? "expiry" : sortMode);
+  const sortedUsedUpItems = sortItems(usedUpItems, calendar ? "expiry" : sortMode);
   // 「已用完」是一份独立的列表:0 件的物品按设计不显示在物品页/搜索/回收站里(消耗到 0 件时提示条也这么说),
   // 但总得有个地方能找到它们 —— 否则空间删不掉、东西也补不了货(v0.1.112 实测的那条死路)。
   // 类型/分类/空间/搜索这几项筛选由上游用同一套条件算好,这里只切列表与「需冷藏」。
@@ -162,7 +174,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
     <Screen
       className="stock-room" title="物品与采购"
       description="知道家里有什么,也记得还要买什么。"
-      actions={<><button type="button" className="btn-ghost hidden min-h-11 text-sm md:inline-flex" aria-pressed={table} onClick={() => setTable(!table)}>{table ? "卡片视图" : "表格视图"}</button>{!readOnly && <button onClick={onBatchAi} className="btn-ghost flex items-center gap-1.5 text-xs" aria-label="AI 批量识别物品" title="上传多张照片或小票,AI 生成草稿后批量入库"><Sparkles size={15} /><span className="desktop-only">批量识别</span></button>}{!readOnly && <button onClick={onAddShopping} className="btn-ghost flex items-center gap-1.5 text-xs" aria-label="添加采购项"><ShoppingBasket size={15} /><span className="desktop-only">添加采购项</span></button>}</>}
+      actions={<><ViewPicker view={view} select={selectView} />{!readOnly && <button onClick={onBatchAi} className="btn-ghost flex items-center gap-1.5 text-xs" aria-label="AI 批量识别物品" title="上传多张照片或小票,AI 生成草稿后批量入库"><Sparkles size={15} /><span className="desktop-only">批量识别</span></button>}{!readOnly && <button onClick={onAddShopping} className="btn-ghost flex items-center gap-1.5 text-xs" aria-label="添加采购项"><ShoppingBasket size={15} /><span className="desktop-only">添加采购项</span></button>}</>}
     >
       <Toolbar>
         {/* 窄屏下让搜索框独占一行:此前它和「空间 / 排序 / 导出」挤在一行,
@@ -185,7 +197,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
           排序
           <select
             aria-label="物品排序方式"
-            value={sortMode}
+            disabled={calendar} value={calendar ? "expiry" : sortMode}
             onChange={(event) => changeSort(event.target.value as SortMode)}
             className="input w-auto py-1.5 text-xs"
           >
@@ -206,8 +218,8 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
     <X size={12} />
   </button>
 )}
-        {sortMode === "expiry" && (() => {
-          const hint = sortHint(sortMode, shownItems);
+        {(calendar || sortMode === "expiry") && (() => {
+          const hint = sortHint("expiry", shownItems);
           return hint ? <span className="hidden shrink-0 text-xs muted lg:inline">{hint}</span> : null;
         })()}
         <button onClick={exportCsv} disabled={items.length === 0} className="btn-ghost flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 text-xs disabled:opacity-40" aria-label="导出当前筛选为 CSV" title="把当前筛选出的物品导出成 CSV(Excel 可直接打开)"><Download size={15} /><span className="desktop-only">导出</span></button>
@@ -249,17 +261,30 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
         </nav>
         <div className="min-w-0">
           {shownItems.length
-            ? <div className={table ? "stock-grid grid min-w-0 gap-3" : "stock-grid grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"}>
-              {table && <div className="surface hidden overflow-auto md:block"><table className="stock-table w-full text-left text-sm">
-                <thead><tr>{["物品名称", "位置", "库存", "到期日", "单价", "操作"].map(h => <th key={h}>{h}</th>)}</tr></thead>
+            ? <div className={view !== "cards" ? "grid min-w-0 grid-cols-1 gap-3" : "stock-grid grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"}>
+              {table && <div className="surface ledger overflow-auto" role="region" aria-label="库存明细，可横向滚动" tabIndex={0}><table className="stock-table w-full text-left text-sm">
+                <thead><tr>{columns.map(({ label, mode }) => <th key={label} scope="col" aria-sort={mode && sortMode === mode ? mode === "quantity" ? "descending" : "ascending" : undefined}>
+                  {mode ? <button type="button" onClick={() => changeSort(mode)}>{label}{mode === "quantity" ? <ArrowDown size={13}/> : <ArrowUp size={13}/>}</button> : label}
+                </th>)}</tr></thead>
                 <tbody>{visibleItems.map(row => <tr key={row.id}>
                   <td>{selectMode && <input className="mr-2" type="checkbox" aria-label={"选择" + row.name} checked={selected.has(row.id)} onChange={() => toggle(row.id)}/>}
                     <button className="min-h-11 font-bold hover:underline" onClick={() => onOpenDetail(row)}>{row.name}</button></td>
                   <td>{row.location?.name || "未设置"}</td><td>{row.quantity} {row.unit}</td>
-                  <td>{localDateOf(row.expiryDate) || "—"}</td><td>{row.price == null ? "—" : "¥" + row.price.toFixed(2)}</td>
+                  <td><DateMark item={row} /></td><td>{row.price == null ? "—" : "¥" + row.price.toFixed(2)}</td>
                   <td><button className="btn-ghost" onClick={() => readOnly ? onOpenDetail(row) : onEdit(row)}>{readOnly ? "查看" : "编辑"}</button></td>
                 </tr>)}</tbody></table></div>}
-              {visibleItems.map((item, index) => <motion.div className={table ? "min-w-0 md:hidden" : "h-full min-w-0"} key={item.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.05, 0.2) }}><ItemCard item={item} selected={selected.has(item.id)} showSelect={selectMode} onSelect={() => toggle(item.id)} onEdit={() => onEdit(item)} onOpenDetail={() => onOpenDetail(item)} onImageUpload={(file) => onImageUpload(item, file)} onDuplicate={() => void onDuplicate(item)} onConsume={() => onConsume(item)} onRemainingChange={(remainingPercent) => onRemainingChange(item, remainingPercent)} onPauseRestock={onPauseRestock} onDelete={() => onDelete(item)} onQr={() => onQr(item)} onAi={() => onAi(item)} onCopy={() => onCopy(item)} /></motion.div>)}
+              {(calendar || view === "gallery") && <div className={calendar ? "date-track" : "inventory-gallery"}>
+                {visibleItems.map((item, i) => {
+                  const month = localDateOf(item.expiryDate)?.slice(0, 7);
+                  const first = !i || month !== localDateOf(visibleItems[i - 1].expiryDate)?.slice(0, 7);
+                  return <div className="min-w-0" key={item.id}>
+                    {calendar && first && <h3>{month ? month.replace("-", " 年 ") + " 月" : "未设置到期日"}</h3>}
+                    <CatalogEntry item={item} calendar={calendar} selecting={selectMode} selected={selected.has(item.id)}
+                      onOpen={() => selectMode ? toggle(item.id) : onOpenDetail(item)} />
+                  </div>;
+                })}
+              </div>}
+              {view === "cards" && visibleItems.map((item, index) => <motion.div className="h-full min-w-0" key={item.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.05, 0.2) }}><ItemCard item={item} selected={selected.has(item.id)} showSelect={selectMode} onSelect={() => toggle(item.id)} onEdit={() => onEdit(item)} onOpenDetail={() => onOpenDetail(item)} onImageUpload={(file) => onImageUpload(item, file)} onDuplicate={() => void onDuplicate(item)} onConsume={() => onConsume(item)} onRemainingChange={(remainingPercent) => onRemainingChange(item, remainingPercent)} onPauseRestock={onPauseRestock} onDelete={() => onDelete(item)} onQr={() => onQr(item)} onAi={() => onAi(item)} onCopy={() => onCopy(item)} /></motion.div>)}
               {visibleItems.length < shownItems.length && (
                 <div className="col-span-full flex justify-center py-4">
                   <button ref={(node) => { loadMoreRef.current = node; }} type="button" onClick={loadMore} className="btn-ghost min-h-11 px-4 text-xs">
@@ -431,4 +456,48 @@ export function ShoppingRow({ item, onToggle, onFavorite, onDelete, compact = fa
       </>}
     />
   </motion.div><ContextMenu menu={context.menu} items={contextItems} onClose={context.close} /></>;
+}
+
+const views = [
+  { id: "cards", label: "卡片", icon: LayoutGrid },
+  { id: "gallery", label: "照片墙", icon: Images },
+  { id: "table", label: "表格", icon: Table2 },
+  { id: "calendar", label: "到期轴", icon: CalendarRange },
+] as const;
+type InventoryView = typeof views[number]["id"];
+const columns: { label: string; mode?: SortMode }[] = [
+  { label: "物品名称", mode: "name" }, { label: "位置" }, { label: "库存", mode: "quantity" },
+  { label: "到期日", mode: "expiry" }, { label: "单价" }, { label: "操作" },
+];
+function ViewPicker({ view, select }: { view: InventoryView; select: (view: InventoryView) => void }) {
+  return <div className="view-picker" role="group" aria-label="物品展示方式">
+    {views.map(({ id, label, icon: Icon }) => <button key={id} type="button" title={label} aria-label={label + "视图"} aria-pressed={view === id} onClick={() => select(id)}>
+      <Icon size={16} /><span>{label}</span>
+    </button>)}
+  </div>;
+}
+function DateMark({ item }: { item: Item }) {
+  const windowDays = useContext(ExpiryWindowContext);
+  const tone = expiryStatusFor(item.expiryDate, undefined, windowDays)?.tone;
+  return <span className="date-mark" data-tone={tone || undefined}>{item.expiryDate ? localDateOf(item.expiryDate) : "—"}{tone && <b>{expiryDateLabel(item)}</b>}</span>;
+}
+export function CatalogEntry({ item, onOpen, calendar, selecting, selected }: {
+  item: Item; onOpen: () => void; calendar?: boolean; selecting?: boolean; selected?: boolean;
+}) {
+  const Icon = isMedicineCategory(item.category) ? Pill : categoryIconMap[item.category] || Package;
+  const [failed, setFailed] = useState("");
+  const photo = item.imageUrl && item.imageUrl !== failed;
+  return <button type="button" className="catalog-entry" onClick={onOpen} aria-pressed={selecting ? selected : undefined}>
+    <span className="catalog-cover" data-family={isMedicineCategory(item.category) ? "医药" : item.category}>
+      {photo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img loading="lazy" alt="" src={item.imageUrl!} onError={() => setFailed(item.imageUrl!)} />
+      ) : <Icon size={42} strokeWidth={1.4} />}
+      {!calendar && <span>{item.category}</span>}
+    </span>
+    <span className="catalog-info"><strong>{item.name}</strong><small>{item.location?.name || "未设置位置"}</small></span>
+    <span className="catalog-qty">{item.quantity} {item.unit}</span>
+    {(calendar || item.expiryDate) && <DateMark item={item} />}
+    {selecting && <span className="catalog-tick">{selected && <Check size={16}/>}</span>}
+  </button>;
 }
