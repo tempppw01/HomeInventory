@@ -132,7 +132,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
         </a>
 {/* 说清它和「合并恢复备份」的区别:导入是**批量新建** —— 同名也会新建一条,
             所以把导出的文件再导回同一个库,每件物品会变成两条(实测),
-            而右边那条「合并恢复备份」是会去重的。两个入口长得像,不写清楚用户就会踩(2026-11-29)。 */}
+            而右边那条「合并恢复备份」会去重,并在执行前展示新增、跳过和缺失图片。两个入口长得像,不写清楚用户就会踩(2026-11-29)。 */}
         {!isViewer && <label title="批量新建:同名也会新建一条(要合并已有数据请用「合并恢复备份」)" className="file-label btn-ghost flex cursor-pointer items-center gap-2 text-xs"><Upload size={14} />导入物品<input type="file" accept="application/json,.json,text/csv,.csv" className="sr-only" onChange={(e) => importFile(e.target.files?.[0])} /></label>}
         {isAdmin && <label title="先预览变更，再确认恢复" className="file-label btn-ghost flex cursor-pointer items-center gap-2 text-xs"><History size={14} />合并恢复备份<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { void restoreBackup(e.target.files?.[0]); e.target.value = ""; }} /></label>}
       </div>}
