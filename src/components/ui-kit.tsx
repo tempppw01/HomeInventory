@@ -22,12 +22,12 @@ export function Screen({ title, description, actions, children, className = "" }
 }) {
   return (
     <div className={`min-w-0 ${className}`}>
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-6">
+      <header className="ds-page-header mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-6">
         <div className="min-w-0">
           <h1 className="m-0 text-[1.375rem] font-black leading-tight tracking-[-0.01em] sm:text-[1.75rem]">{title}</h1>
           {description && <p className="mb-0 mt-1.5 max-w-[52ch] text-sm leading-6 muted">{description}</p>}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </header>
       <div className="space-y-4 sm:space-y-5">{children}</div>
     </div>
@@ -45,12 +45,12 @@ export function Panel({ title, description, actions, children, className = "", p
   return (
     <section className={`surface min-w-0 ${padded ? "p-4 sm:p-5" : ""} ${className}`}>
       {(title || actions) && (
-        <div className={`flex min-w-0 items-start justify-between gap-3 ${padded ? "mb-4" : "p-4 pb-0 sm:p-5 sm:pb-0"}`}>
+        <div className={`flex min-w-0 flex-wrap items-start justify-between gap-3 ${padded ? "mb-4" : "p-4 pb-0 sm:p-5 sm:pb-0"}`}>
           <div className="min-w-0">
             {title && <h2 className="m-0 text-base font-black leading-snug">{title}</h2>}
             {description && <p className="mb-0 mt-1 text-xs leading-5 muted">{description}</p>}
           </div>
-          {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
+          {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">{actions}</div>}
         </div>
       )}
       {children}
@@ -220,7 +220,7 @@ export function Button({ variant = "secondary", size = "default", danger = false
 }
 
 export function Field({ label, hint, children, className = "", ...props }: FieldProps) {
-  return <label {...props} className={`ds-form-field ${className}`.trim()}><span className="ds-field-label">{label}</span>{children}{hint && <span className="ds-field-hint">{hint}</span>}</label>;
+  return <label {...props} className={`ds-form-field min-w-0 ${className}`.trim()}><span className="ds-field-label">{label}</span>{children}{hint && <span className="ds-field-hint">{hint}</span>}</label>;
 }
 
 export function Badge({ tone = "neutral", className = "", ...props }: HTMLAttributes<HTMLSpanElement> & { tone?: "neutral" | "primary" | "success" | "warning" | "danger" }) {
