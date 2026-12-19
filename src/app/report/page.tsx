@@ -1,3 +1,4 @@
+import { isCountUnit } from "@/lib/item-metrics";
 import { redirect } from "next/navigation";
 import { effectiveExpiry } from "@/lib/lifecycle";
 import Link from "next/link";
@@ -52,6 +53,14 @@ export default async function ReportPage() {
     prisma.householdPreference.findUnique({ where: { id: "default" } }),
   ]);
 
+  // 旧版把不足一个计量单位的采购量记成了 1。现存数量也可能来自后续消耗，只列候选。
+  const candidates = await prisma.priceRecord.findMany({
+    where: { quantity: 1, unitPrice: { gt: 0 }, item: { quantity: { gt: 0, lt: 1 } } },
+    select: { id: true, itemName: true, totalPrice: true, purchasedAt: true, createdAt: true,
+      item: { select: { quantity: true, unit: true, createdAt: true } } },
+    orderBy: { purchasedAt: "desc" },
+  });
+  const review = candidates.filter(r => r.item && !isCountUnit(r.item.unit) && Math.abs(r.createdAt.getTime() - r.item.createdAt.getTime()) <= 60000);
   const expiryWindowDays = preferences?.expiryReminderDays ?? PREFERENCE_LIMITS.expiryReminderDays.fallback;
 
   const now = new Date();
@@ -130,6 +139,14 @@ export default async function ReportPage() {
         <span className="text-xs muted">打印时会自动隐藏按钮,只留内容</span>
       </div>
 
+      {review.length > 0 && <details className="surface mb-4 p-4 text-sm print:hidden">
+        <summary className="cursor-pointer font-bold">小数采购待核对 · {review.length} 笔</summary>
+        <p className="muted">这些物品建档时按 1 个单位记账，目前不足 1。消耗或换单位也会造成差异，请按原单核对。账单和报表金额保持原值。</p>
+        <ul className="max-h-60 overflow-auto">{review.map(r => <li key={r.id} className="flex flex-wrap justify-between gap-2 py-2">
+          <span className="break-all">{r.purchasedAt.toLocaleDateString("zh-CN")} · {r.itemName}</span>
+          <span>原账 1 × ¥{r.totalPrice.toFixed(2)} · 现存 {r.item?.quantity} {r.item?.unit}</span>
+        </li>)}</ul>
+      </details>}
       <article className="surface rounded-[28px] p-6 sm:p-8 print:rounded-none print:border-0 print:shadow-none">
         <header>
           <p className="m-0 text-[11px] font-bold tracking-[0.2em] muted">家庭月报</p>

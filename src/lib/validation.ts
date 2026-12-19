@@ -195,6 +195,7 @@ export const itemPatchSchema = itemSchema.partial().extend({
 export const batchItemSchema = itemSchema.omit({ recordPurchase: true, purchaseStore: true });
 
 export const bulkItemPatchSchema = z.object({
+  sourceLocationId: z.string().trim().min(1).max(80).optional(),
   ids: z.array(z.string().trim().min(1).max(80)).min(1, "请选择物品").max(100, "单次最多更新 100 件物品"),
   type: z.enum(["DURABLE", "CONSUMABLE"]).optional(),
   unit: z.string().trim().min(1).max(12).optional(),
@@ -211,7 +212,7 @@ export const bulkItemPatchSchema = z.object({
   quantity: z.preprocess(missingWhenBlank, z.coerce.number({ invalid_type_error: "数量要填一个数字" }).min(0, "数量不能是负数").max(999999, "数量最多 999999").optional()),
   /** 批量改剩余百分比(液体消耗品)。没填 = 这一项不改(此前会被 coerce 成 0%,等于把选中的全标成「需补货」)。 */
   remainingPercent: z.preprocess(missingWhenBlank, z.coerce.number({ invalid_type_error: "剩余量要填 0 到 100 之间的数字" }).min(0, "剩余量不能小于 0").max(100, "剩余量最多 100").optional()),
-}).refine((value) => Object.keys(value).some((key) => key !== "ids" && value[key as keyof typeof value] !== undefined), { message: "没有可更新的内容" });
+}).refine((value) => Object.keys(value).some((key) => key !== "ids" && key !== "sourceLocationId" && value[key as keyof typeof value] !== undefined), { message: "没有可更新的内容" });
 
 /** 采购项的局部更新:状态、常买标记,以及「已购买后补货到原物品」。 */
 export const shoppingPatchSchema = z.object({

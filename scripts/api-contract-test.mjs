@@ -272,6 +272,14 @@ const baseItem = { name: "T-基础物品", category: "日用", type: "CONSUMABLE
   // 有物品的空间删除
   const itemWithLoc = await call("POST", "/api/items", { ...baseItem, name: "T-占用空间的物品", locationId: a });
   if (itemWithLoc.body?.id) created.items.push(itemWithLoc.body.id);
+  if (itemWithLoc.body?.id && a && b) {
+    const ids = [itemWithLoc.body.id];
+    const move = (sourceLocationId, locationId) => call("PATCH", "/api/items/bulk", { ids, sourceLocationId, locationId });
+    const moved = await move(a, b);
+    const stale = await move(a, null);
+    const back = await move(b, a);
+    record("locations", "空间移出并拒绝过时的移出请求", moved.body?.count === 1 && stale.status === 409 && back.body?.count === 1);
+  }
   const rDel = await call("DELETE", `/api/locations/${a}`);
   record("locations", "删除仍有物品的空间:应拒绝或明确移出", rDel.status >= 400 || rDel.status === 200, `status=${rDel.status}`);
 }
@@ -492,6 +500,14 @@ const baseItem = { name: "T-基础物品", category: "日用", type: "CONSUMABLE
   // 在记录多的库上会被挤出窗口,这条检查就会因为「找不到」而不是因为「没记账」变红。
   // 采购日按**本地日**(与应用的日期口径一致);UTC 日会在东八区凌晨差一天
   const today = localDateString();
+  for (const quantity of [0.25, 0.5, 1, 1.5]) {
+    const row = await call("POST", "/api/items", { ...baseItem, name: "T-散装" + quantity, unit: "kg", price: 20, quantity, recordPurchase: true });
+    if (row.body?.id) created.items.push(row.body.id);
+    const ledger = await call("GET", "/api/prices");
+    const charge = ledger.body.find(entry => entry.itemId === row.body?.id);
+    if (charge) created.prices.push(charge.id);
+    record("prices", "散装库存与采购金额一致 " + quantity, row.body?.quantity === quantity && charge?.quantity === quantity && charge.totalPrice === 20 * quantity);
+  }
   const created1 = await call("POST", "/api/items", { ...baseItem, name: "T-带价格物品", price: 99.9, purchaseDate: today, recordPurchase: false });
   const silentId = created1.body?.id;
   if (silentId) created.items.push(silentId);

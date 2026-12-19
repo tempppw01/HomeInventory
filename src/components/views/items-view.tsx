@@ -18,7 +18,7 @@ import { formatLocationPath, locationSegmentsById } from "@/lib/location-path";
 import { isSortMode, SORT_MODES, sortHint, sortItems, type SortMode } from "@/lib/item-sort";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Chip, Empty, ListRow, Panel, Screen, Toolbar } from "@/components/ui-kit";
-import { ReadOnlyContext, ItemQuickFilter, expiryDateLabel, request, ExpiryWindowContext } from "../shared";
+import { locationPath, ReadOnlyContext, ItemQuickFilter, expiryDateLabel, request, ExpiryWindowContext } from "../shared";
 import { Modal } from "./modals";
 import { localDateString, localDateOf } from "@/lib/local-date";
 import { isLowStock, isRestockPaused } from "@/lib/low-stock";
@@ -41,7 +41,7 @@ function TagBadge({ tone, children }: { tone: "warning" | "danger" | "muted"; ch
 // 一屏大约能看到 12-20 张卡片,60 是个「首屏够用、滚动不空窗」的量。
 const PAGE_SIZE = 60;
 
-export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, usedUpItems, itemsIgnoringCategory, locations, items, shopping, search, setSearch, filter, setFilter, categoryFilter, setCategoryFilter, onEdit, onOpenDetail, onImageUpload, onDuplicate, onConsume, onRemainingChange, onPauseRestock, onDelete, onQr, onAi, onPrint, onToast, onCopy, onToggleShopping, onFavoriteShopping, onAddShopping, onDeleteShopping, onBatchAi, onToastWithUndo, onCreate }: { allItems: Item[]; usedUpItems: Item[]; itemsIgnoringCategory: Item[]; locations: Location[]; items: Item[]; shopping: ShoppingItem[]; search: string; setSearch: (s: string) => void; filter: ItemQuickFilter; setFilter: (f: ItemQuickFilter) => void; categoryFilter: string; setCategoryFilter: (f: string) => void; onEdit: (i: Item) => void; onOpenDetail: (i: Item) => void; onImageUpload: (i: Item, file?: File) => void; onDuplicate: (i: Item) => void; onConsume: (i: Item) => void; onRemainingChange: (item: Item, remainingPercent: number) => void;
+export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, allItems, usedUpItems, itemsIgnoringCategory, locations, items, shopping, search, setSearch, filter, setFilter, categoryFilter, setCategoryFilter, onEdit, onOpenDetail, onImageUpload, onDuplicate, onConsume, onRemainingChange, onPauseRestock, onDelete, onQr, onAi, onPrint, onToast, onCopy, onToggleShopping, onFavoriteShopping, onAddShopping, onDeleteShopping, onBatchAi, onToastWithUndo, onCreate }: { onRefresh: () => Promise<unknown>; allItems: Item[]; usedUpItems: Item[]; itemsIgnoringCategory: Item[]; locations: Location[]; items: Item[]; shopping: ShoppingItem[]; search: string; setSearch: (s: string) => void; filter: ItemQuickFilter; setFilter: (f: ItemQuickFilter) => void; categoryFilter: string; setCategoryFilter: (f: string) => void; onEdit: (i: Item) => void; onOpenDetail: (i: Item) => void; onImageUpload: (i: Item, file?: File) => void; onDuplicate: (i: Item) => void; onConsume: (i: Item) => void; onRemainingChange: (item: Item, remainingPercent: number) => void;
   onPauseRestock?: (item: Item, days: number | null) => void | Promise<unknown>; onDelete: (i: Item) => void; onQr: (i: Item) => void; onAi: (i: Item) => void; onPrint: (items: Item[]) => void; onToast: (message: string) => void; onCopy: (i: Item) => void; onToggleShopping: (item: ShoppingItem) => void; onFavoriteShopping: (item: ShoppingItem) => void; onAddShopping: () => void; onDeleteShopping: (id: string) => void; onBatchAi: () => void; onToastWithUndo: (message: string, undo: () => Promise<void>) => void; onCreate: () => void; locationFilter?: string; onChangeLocationFilter?: (id: string) => void }) {
   const askConfirm = useConfirm();
   const readOnly = useContext(ReadOnlyContext);
@@ -52,6 +52,8 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
   const [bulkLocationId, setBulkLocationId] = useState("");
     const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const selectedItems = allItems.filter((item) => selected.has(item.id));
+  const preview = selectedItems.slice(0, 4).map(i => i.name + " × " + i.quantity + i.unit).join("、") + (selectedItems.length > 4 ? " 等" : "");
+  const unavailable = !selected.size || selected.size > 100 || selectedItems.length !== selected.size;
   const toggle = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const [table, setTable] = useState(false);
   const selectVisible = () => setSelected(new Set(shownItems.map((item) => item.id)));
@@ -99,8 +101,8 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
     observer.observe(target);
     return () => observer.disconnect();
   }, [visibleCount, shownItems.length]);
-  const bulk = async (body: Record<string, unknown>, successMessage = "批量更新完成") => { try { await request("/api/items/bulk", { method: "PATCH", body: JSON.stringify({ ...body, ids: [...selected] }) }); setSelected(new Set()); setBulkLocationOpen(false); onToast(successMessage); } catch (error) { onToast(error instanceof Error ? error.message : "批量更新失败"); } };
-  const bulkDelete = async () => { if (!(await askConfirm(`确定将选中的 ${selected.size} 件物品移入回收站吗?可以稍后在回收站恢复。`, { title: "移入回收站", confirmLabel: "移入回收站" }))) return; try { await request("/api/items/bulk", { method: "DELETE", body: JSON.stringify({ ids: [...selected] }) }); const ids = [...selected]; setSelected(new Set()); onToastWithUndo(ids.length + " 件已移入回收站", async () => { await request("/api/items/bulk", { method: "PATCH", body: JSON.stringify({ ids, restore: true }) }); }); } catch (error) { onToast(error instanceof Error ? error.message : "批量删除失败"); } };
+  const bulk = async (body: Record<string, unknown>, successMessage = "批量更新完成") => { try { await request("/api/items/bulk", { method: "PATCH", body: JSON.stringify({ ...body, ids: [...selected] }) }); setSelected(new Set()); setBulkLocationOpen(false); setBulkEditOpen(false); onToast(successMessage); await onRefresh(); } catch (error) { onToast(error instanceof Error ? error.message : "批量更新失败"); } };
+  const bulkDelete = async () => { if (!(await askConfirm(`确定将选中的 ${selected.size} 件物品移入回收站吗?包括「${preview}」。可在回收站恢复。`, { title: "移入回收站", confirmLabel: "移入回收站" }))) return; try { await request("/api/items/bulk", { method: "DELETE", body: JSON.stringify({ ids: [...selected] }) }); const ids = [...selected]; setSelected(new Set()); void onRefresh(); onToastWithUndo(ids.length + " 件已移入回收站", async () => { await request("/api/items/bulk", { method: "PATCH", body: JSON.stringify({ ids, restore: true }) }); }); } catch (error) { onToast(error instanceof Error ? error.message : "批量删除失败"); } };
   const pendingShopping = shopping.filter((item) => item.status === "PENDING");
   // ★ 常买:提示语说「已加入常买清单」,这一栏就得真的存在。采购项一标成「已购买」就离开上面那份
   // 待购列表(实测 3 项 → 2 项),常买标记从此看不到也点不到 —— 买过的常买项留在这里,点勾就回待购。
@@ -219,14 +221,13 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
       </Toolbar>
 
       {selectMode && <Toolbar className="mt-2 flex-nowrap overflow-x-auto">
-        <span className="shrink-0 text-xs font-black" style={{ color: "var(--primary)" }}>已选 {selected.size} 件</span>
+        <span className="shrink-0 text-xs font-black" style={{ color: "var(--primary)" }}>已选 {selected.size} 件{selected.size > 100 ? " · 修改请分批，每次最多 100 件" : selectedItems.length !== selected.size ? " · 记录有变，请重新选择" : ""}</span>
         <span className="h-5 w-px shrink-0" style={{ background: "var(--border)" }} />
-        <button onClick={selectVisible} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">全选 {shownItems.length} 条结果</button>
-        <button onClick={() => bulk({ category: items.find((item) => selected.has(item.id))?.category || "日用" })} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">沿用分类</button>
-        <button onClick={() => { setBulkLocationId(selectedItems[0]?.locationId ?? ""); setBulkLocationOpen(true); }} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">批量移动位置</button>
-        <button onClick={() => setBulkEditOpen(true)} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">批量编辑</button>
-        <button onClick={() => onPrint(selectedItems)} className="btn-primary flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs"><Printer size={15} />打印二维码</button>
-        <button onClick={bulkDelete} className="btn-ghost shrink-0 px-3 py-1.5 text-xs text-red-500">移入回收站</button>
+        <button onClick={selectVisible} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">选中全部 {shownItems.length} 条筛选结果</button>
+        <button disabled={unavailable} onClick={() => { setBulkLocationId(selectedItems[0]?.locationId ?? ""); setBulkLocationOpen(true); }} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">批量移动位置</button>
+        <button disabled={unavailable} onClick={() => setBulkEditOpen(true)} className="btn-ghost shrink-0 px-3 py-1.5 text-xs">批量编辑</button>
+        <button disabled={!selectedItems.length} onClick={() => onPrint(selectedItems)} className="btn-primary flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs"><Printer size={15} />打印二维码</button>
+        <button disabled={unavailable} onClick={bulkDelete} className="btn-ghost shrink-0 px-3 py-1.5 text-xs text-red-500">移入回收站</button>
       </Toolbar>}
 
       {lots.length > 0 && <details className="surface p-4 text-sm">
@@ -292,8 +293,8 @@ export function ItemsView({ locationFilter, onChangeLocationFilter, allItems, us
         </div>
       </details>
     </Screen>
-    {bulkLocationOpen && <Modal title="批量移动位置" subtitle={`已选 ${selected.size} 件物品,统一移动到新的存放位置。`} onClose={() => setBulkLocationOpen(false)}><div className="space-y-4"><Field label="新的存放位置"><select autoFocus className="input" value={bulkLocationId} onChange={(e) => setBulkLocationId(e.target.value)}>{[{ id: "", name: "未设置 / 清空位置" }, ...locations].map((location) => <option key={location.id || "empty"} value={location.id}>{location.name}</option>)}</select></Field><p className="m-0 text-xs muted">确认后会更新全部已选物品的存放位置。</p><div className="flex gap-3 pt-2"><button type="button" onClick={() => setBulkLocationOpen(false)} className="btn-ghost flex-1">取消</button><button type="button" onClick={() => void bulk({ locationId: bulkLocationId || null }, "批量移动位置已完成")} className="btn-primary flex-1">确认移动</button></div></div></Modal>}
-    {bulkEditOpen && <BatchEditModal selectedCount={selected.size} initialCategory={selectedItems[0]?.category || "日用"} initialLocationId={selectedItems[0]?.locationId ?? ""} locations={locations} onClose={() => setBulkEditOpen(false)} onApply={(updates) => { void bulk(updates, "批量编辑已完成"); setBulkEditOpen(false); }} />}
+    {bulkLocationOpen && <Modal title="批量移动位置" subtitle={`已选 ${selected.size} 件物品,包括 ${preview}。`} onClose={() => setBulkLocationOpen(false)}><div className="space-y-4"><Field label="新的存放位置"><select autoFocus className="input" value={bulkLocationId} onChange={(e) => setBulkLocationId(e.target.value)}>{[{ id: "", name: "未设置 / 清空位置" }, ...locations.map(l => ({id:l.id, name:locationPath(l, locations)}))].map((location) => <option key={location.id || "empty"} value={location.id}>{location.name}</option>)}</select></Field><p className="m-0 text-xs muted">确认后会更新全部已选物品的存放位置。</p><div className="flex gap-3 pt-2"><button type="button" onClick={() => setBulkLocationOpen(false)} className="btn-ghost flex-1">取消</button><button type="button" onClick={() => void bulk({ locationId: bulkLocationId || null }, "批量移动位置已完成")} className="btn-primary flex-1">确认移动</button></div></div></Modal>}
+    {bulkEditOpen && <BatchEditModal selectedCount={selected.size} preview={preview} initialLocationId={selectedItems[0]?.locationId ?? ""} locations={locations} onClose={() => setBulkEditOpen(false)} onApply={(updates) => { void bulk(updates, "批量编辑已完成"); }} />}
   </>;
 }
 

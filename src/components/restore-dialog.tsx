@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DatabaseBackup, ImageIcon, TriangleAlert } from "lucide-react";
 import { Modal } from "./views/modals";
 
@@ -26,6 +26,17 @@ async function runRestore(body: string, preview: boolean, signal?: AbortSignal):
 }
 
 export function RestoreDialog({ source, onClose, onDone }: { source: { name: string; body: string }; onClose: () => void; onDone: () => void }) {
+  const ranges = useMemo(() => {
+    const data = JSON.parse(source.body);
+    function span(rows: unknown, field: string) {
+      if (!Array.isArray(rows)) return "无日期";
+      const dates = rows.map(row => row?.[field]).filter((v): v is string =>
+        typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) && Number.isFinite(Date.parse(v))
+      ).map(v => v.slice(0, 10)).sort();
+      return !dates.length ? "无日期" : dates[0] === dates.at(-1) ? dates[0] : dates[0] + " 至 " + dates.at(-1);
+    }
+    return [["采购日期", span(data.priceRecords, "purchasedAt")], ["物品到期日", span(data.items, "expiryDate")], ["任务日期", span(data.tasks, "dueDate")]];
+  }, [source.body]);
   const [report, setReport] = useState<Report>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -53,6 +64,10 @@ export function RestoreDialog({ source, onClose, onDone }: { source: { name: str
       {error && <p role="alert">{error}</p>}
       {!report && !error && <p>正在演练恢复，完成后将回滚全部变更…</p>}
       {report && <>
+        <details className="rounded-xl bg-[var(--surface-soft)] p-3 text-xs" open={report.preview}>
+          <summary className="cursor-pointer font-bold">源文件日期范围（含重复及跳过项）</summary>
+          {ranges.map(([label, value]) => <div key={label} className="mt-2 flex flex-wrap justify-between gap-2"><span>{label}</span><span>{value}</span></div>)}
+        </details>
         {report.preview && <p className="muted text-xs">尚未保存。确认时会重新读取数据，最终数量以恢复报告为准。</p>}
         <table className="w-full text-right text-xs">
           <thead className="muted"><tr><th className="text-left">类别</th><th>新增</th><th>更新</th><th>超限</th></tr></thead>

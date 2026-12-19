@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { motion } from "motion/react";
+import { locationPath } from "./shared";
 import { X } from "lucide-react";
 import type { ItemType, Location } from "@/types";
 import { useEscapeClose } from "@/lib/use-escape-close";
@@ -15,13 +16,13 @@ const CLEAR_LOCATION = "__clear__";
 
 export function BatchEditModal({
   selectedCount,
-  initialCategory,
+  preview,
   locations,
   onClose,
   onApply,
 }: {
   selectedCount: number;
-  initialCategory: string;
+  preview: string;
   initialLocationId: string;
   locations: Location[];
   onClose: () => void;
@@ -35,7 +36,7 @@ export function BatchEditModal({
     remainingPercent?: number;
   }) => void;
 }) {
-  const [category, setCategory] = useState(initialCategory);
+  const [category, setCategory] = useState("");
   const [type, setType] = useState<ItemType | "">("");
   const [unit, setUnit] = useState("");
   const [minQuantity, setMinQuantity] = useState<string>("");
@@ -55,7 +56,7 @@ export function BatchEditModal({
       remainingPercent?: number;
     } = {};
     
-    if (category !== initialCategory) updates.category = category;
+    if (category) updates.category = category;
     if (type) updates.type = type;
     if (unit) updates.unit = unit;
     if (minQuantity !== "") updates.minQuantity = Number(minQuantity);
@@ -91,7 +92,7 @@ export function BatchEditModal({
           <div>
             <h2 className="m-0 text-xl font-black leading-snug">批量编辑物品</h2>
             <p className="mb-0 mt-1 text-xs muted">
-              将同时修改 {selectedCount} 件物品
+              将同时修改 {selectedCount} 件物品 · {preview}
             </p>
           </div>
           <button
@@ -113,6 +114,7 @@ export function BatchEditModal({
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
               >
+                <option value="">不修改</option>
                 {categories.map((c) => (
                   <option key={c}>{c}</option>
                 ))}
@@ -184,7 +186,7 @@ export function BatchEditModal({
               <option value={CLEAR_LOCATION}>清除位置</option>
               {locations.map((l) => (
                 <option key={l.id} value={l.id}>
-                  {l.name}
+                  {locationPath(l, locations)}
                 </option>
               ))}
             </select>

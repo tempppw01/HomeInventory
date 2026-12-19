@@ -6,11 +6,13 @@ import { z } from "zod";
 import { planItemUpdate, recordConsumeFromUpdate, type ItemFieldPatch } from "@/lib/item-update";
 import { deleteStoredImage } from "@/lib/oss";
 
+class MoveConflict extends Error {}
+
 export async function PATCH(request: NextRequest) {
   try {
     const user = await requireWritableUser();
     const parsed = bulkItemPatchSchema.parse(await request.json());
-    const { ids, restore, ...data } = parsed;
+    const { ids, restore, sourceLocationId, ...data } = parsed;
     // restore 供 toast 的「撤销」使用:清空 deletedAt 而不是改字段。
     if (restore) {
       const restored = await prisma.$transaction(async (tx) => {
@@ -24,6 +26,19 @@ export async function PATCH(request: NextRequest) {
     if (data.locationId) {
       const location = await prisma.location.findUnique({ where: { id: data.locationId } });
       if (!location) return NextResponse.json({ error: "存放位置不存在" }, { status: 400 });
+    }
+    if (sourceLocationId) {
+      if (data.locationId === undefined || sourceLocationId === data.locationId) return NextResponse.json({ error: "请选择其他位置" }, { status: 400 });
+      const count = await prisma.$transaction(async tx => {
+        const where = { id: { in: ids }, locationId: sourceLocationId, deletedAt: null };
+        const rows = await tx.item.findMany({ where, select: { id: true, name: true } });
+        if (rows.length !== ids.length) throw new MoveConflict();
+        const moved = await tx.item.updateMany({ where, data: { locationId: data.locationId } });
+        if (moved.count !== ids.length) throw new MoveConflict();
+        await tx.activityLog.createMany({ data: rows.map(item => ({ action: "UPDATE", itemId: item.id, itemName: item.name, userId: user.id, detail: "从空间移出物品" })) });
+        return moved.count;
+      });
+      return NextResponse.json({ count });
     }
     const result = await prisma.$transaction(async (tx) => {
       const updated = await tx.item.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true, name: true, type: true, unit: true, category: true, quantity: true, remainingPercent: true } });
@@ -40,7 +55,10 @@ export async function PATCH(request: NextRequest) {
       return updated.length;
     });
     return NextResponse.json({ count: result });
-  } catch (error) { return apiError(error); }
+  } catch (error) {
+    if (error instanceof MoveConflict) return NextResponse.json({ error: "空间内容已变动，请刷新后重新选择" }, { status: 409 });
+    return apiError(error);
+  }
 }
 
 export async function DELETE(request: NextRequest) {
