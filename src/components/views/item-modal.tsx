@@ -1,6 +1,7 @@
 "use client";
 
 import { QrScannerModal } from "@/components/qr-scanner";
+import { barcodeMatches, canRestock } from "@/lib/stock-lots";
 import { effectiveExpiry, validTradeCode } from "@/lib/lifecycle";
 import { AnimatePresence, motion } from "motion/react";
 import { Bot, ChevronDown, CircleAlert, ImagePlus, Link2, MapPin, Package, Sparkles, Upload, Warehouse, X, Tags, CalendarDays, Coins, BellRing, Wallet, PackageOpen, Timer, Barcode, ShieldCheck, UserRound, CalendarClock, NotebookPen, Hash, Gauge, Camera, MoreHorizontal } from "lucide-react";
@@ -38,7 +39,7 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
   const submittingRef = useRef(false);
   const [draft, setDraft] = useState<ItemDraft>(() => item ? toDraft(item) : { ...emptyDraft, ...defaults });
   const [scanProduct, setScanProduct] = useState(false);
-  const knownProduct = draft.barcode ? allItems.find(row => row.barcode === draft.barcode && row.id !== item?.id) : undefined;
+  const products = barcodeMatches(allItems, draft.barcode || "", item?.id);
   const [allowAnalysis, setAllowAnalysis] = useState(false);
   const [keepGoing, setKeepGoing] = useState(Boolean(defaults));
   const [latest, setLatest] = useState<Item | null>(null);
@@ -163,7 +164,7 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline) || !qtyText.trim() || Boolean(purchaseStore) || recordPurchase !== !item;
   const cacheKey = accountId && !item ? "guiwu:entry:" + accountId : "";
-  const [recovery, setRecovery] = useState<{draft: ItemDraft; qty: string; store: string; record: boolean} | null>(() => {
+  const [recovery, setRecovery] = useState<{draft: ItemDraft; qty: string; store: string; record: boolean; restockId?: string; version?: string} | null>(() => {
     if (!cacheKey || defaults) return null;
     try {
       const value = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
@@ -175,11 +176,30 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
   useEffect(() => {
     if (!cacheKey || recovery || saving) return;
     try {
-      if (dirty || purchaseStore) sessionStorage.setItem(cacheKey, JSON.stringify({draft, qty:qtyText, store:purchaseStore, record:recordPurchase}));
+      if (dirty || purchaseStore || restock) sessionStorage.setItem(cacheKey, JSON.stringify({draft, qty:qtyText, store:purchaseStore, record:recordPurchase, restockId:restock?.id, version:restock?.updatedAt}));
       else sessionStorage.removeItem(cacheKey);
     } catch { /* 隐私模式继续支持直接保存 */ }
-  }, [cacheKey, recovery, saving, dirty, draft, qtyText, purchaseStore, recordPurchase]);
+  }, [cacheKey, recovery, saving, dirty, draft, qtyText, purchaseStore, recordPurchase, restock]);
   const askConfirm = useConfirm();
+  const chooseLot = async (row: Item) => {
+    const lot = toDraft(row);
+    if (!await askConfirm(
+      [row.name, row.location?.name || "未设置位置", row.lotNumber || "未标批号", lot.expiryDate || "无到期日"].join(" · ") +
+      "。请核对包装与批号。保留本次新增数量、单价、购入日期和商店，其他填写内容将替换为该批规格。",
+      { title: "核对补货批次", confirmLabel: "选择此批", cancelLabel: "继续填写" }
+    )) return;
+    setDraft(old => ({ ...emptyDraft, name:lot.name, category:lot.category, type:lot.type, unit:lot.unit,
+      barcode:lot.barcode, lotNumber:lot.lotNumber, expiryDate:lot.expiryDate, locationId:lot.locationId,
+      minQuantity:lot.minQuantity, price:old.price, purchaseDate:old.purchaseDate, quantity:old.quantity }));
+    setImageUrlDraft("");
+    setImageOpen(false);
+    setAllowAnalysis(false);
+    setMoreOpen(true);
+    setTypeTouched(true);
+    setUnitTouched(true);
+    setRestock(row);
+    setError("");
+  };
   const requestClose = async () => {
     if (saving) return; if (!dirty && !purchaseStore) { onClose(); return; }
     const confirmed = await askConfirm("已填写的内容会被丢弃,确定关闭吗?", { title: "放弃这次的填写?", confirmLabel: "放弃并关闭", cancelLabel: "继续填写" });
@@ -223,8 +243,8 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
     // 数量 0 的物品不会出现在任何列表里(列表只取 quantity > 0),
     // 保存成功却查无此物会被当成数据丢失,所以在提交前就拦住。
     if (!Number.isFinite(quantity) || quantity <= 0) { setError(isCountUnit(draft.unit) ? "数量至少填 1。如果已经用完，可以先加入采购清单。" : "数量必须大于 0，可填写小数。"); return; }
-    if (restock && (!duplicates.some(i => i.id === restock.id) || draft.unit !== restock.unit || draft.type !== restock.type)) {
-      setError("物品名称、类型或单位已变动，请取消补货后重新选择"); return;
+    if (restock && (!duplicates.some(i => i.id === restock.id) || draft.unit !== restock.unit || draft.type !== restock.type || (draft.barcode && draft.barcode !== restock.barcode))) {
+      setError("物品名称、类型、条码或单位已变动，请取消补货后重新选择"); return;
     }
     setQtyText(String(quantity));
     submittingRef.current = true;
@@ -297,6 +317,12 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
   return <><Modal title={item ? "编辑物品" : "录入新物品"} subtitle={item?.itemCode || "先填名称和数量，其他信息可稍后补充"} onClose={requestClose}><form onSubmit={submit} className="item-editor space-y-3">
     {recovery && <div className="surface flex flex-wrap items-center gap-2 p-3 text-sm">本标签页有未完成的录入
       <button type="button" className="btn-ghost" onClick={() => {
+        const target = allItems.find(row => row.id === recovery.restockId);
+        if (recovery.restockId && (!target || target.updatedAt !== recovery.version || !canRestock(target))) {
+          setError("原补货批次已变化，请核对最新库存后重新录入");
+          return;
+        }
+        setRestock(target ?? null);
         setTypeTouched(true); setUnitTouched(true); setDraft(recovery.draft); setQtyText(recovery.qty);
         setImageUrlDraft(recovery.draft.imageUrl); setImageOpen(Boolean(recovery.draft.imageUrl));
         setRecordPurchase(recovery.record); setPurchaseStore(recovery.store); setMoreOpen(true); setRecovery(null);
@@ -353,7 +379,25 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
       <summary className="flex cursor-pointer items-center gap-2 font-bold"><Barcode size={16} style={{ color: "var(--primary)" }} />商品条码与批号<ChevronDown size={15} className="ml-auto muted" /></summary>
       <div className="mt-3 flex gap-2"><input className="input min-w-0 flex-1" aria-label="商品条码" placeholder="输入包装条码" inputMode="numeric" value={draft.barcode || ""} maxLength={14} onChange={e => set("barcode", e.target.value.trim())}/>
         <button type="button" className="btn-ghost shrink-0" onClick={() => setScanProduct(true)}>扫描条码</button></div>
-      {knownProduct && <button type="button" className="btn-ghost my-2" onClick={() => {setTypeTouched(true); setUnitTouched(true); setDraft(old => ({...old, name:knownProduct.name, category:knownProduct.category, type:knownProduct.type, unit:knownProduct.unit}));}}>套用「{knownProduct.name}」的名称、类型、分类和单位</button>}
+      {products.length > 0 && <section className="mt-2 rounded-xl bg-[var(--surface-soft)] p-2 text-xs">
+        <strong role="status">同码库存 · {products.length} 条</strong>
+        <div className="max-h-56 overflow-y-auto">
+          {products.map(row => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline)] py-2 last:border-0">
+            <div className="min-w-0 break-words leading-5">
+              <strong>{row.name} · {row.quantity} {row.unit}</strong>
+              <div>{row.location?.name || "未设置位置"} · {row.lotNumber || "未标批号"}</div>
+              <div>{row.expiryDate ? localDateOf(row.expiryDate) + " 到期" : "未设有效期"} · {row.price == null ? "无单价" : "¥" + row.price}</div>
+            </div>
+            <div className="flex gap-1">
+              <button type="button" className="btn-ghost min-h-10" disabled={saving || !!restock} onClick={() => {
+                setTypeTouched(true); setUnitTouched(true);
+                setDraft(old => ({ ...old, name:row.name, category:row.category, type:row.type, unit:row.unit }));
+              }}>套用规格</button>
+              {!item && canRestock(row) && <button type="button" className="btn-primary min-h-10" disabled={saving} aria-pressed={restock?.id === row.id} onClick={() => chooseLot(row)}>{restock?.id === row.id ? "已选补货" : "补到此批"}</button>}
+            </div>
+          </div>)}
+        </div>
+      </section>}
       <input className="input mt-2" aria-label="生产批号" placeholder="生产批号（选填）" value={draft.lotNumber || ""} maxLength={60} onChange={e => set("lotNumber",e.target.value)}/>
     </details>
     {typeGuess && <div className="flex items-center gap-1.5 text-xs leading-5 muted"><Sparkles size={13} className="shrink-0" style={{ color: "var(--primary)" }} /><span className="min-w-0 flex-1">已按名称识别为{typeGuess.type === "CONSUMABLE" ? "消耗品" : "耐用品"} · {typeGuess.reason}</span><span className="shrink-0 opacity-75">点上方可改</span></div>}
@@ -362,7 +406,7 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
       <div className="rounded-2xl px-3 py-2.5 text-xs leading-5" style={{ background: "var(--warning-soft, #fff4dc)", color: "var(--warning-strong)" }}>
         {duplicates.length > 0 && <div>已有 {duplicates.length} 条同名记录。{!restock && "本次将单独录入。"}
           {duplicates.map((dup) => <p className="my-1 flex flex-wrap items-center justify-between gap-1" key={dup.id}>{dup.location?.name || "未设置位置"} · {dup.quantity} {dup.unit} · {dup.expiryDate ? localDateOf(dup.expiryDate) + " 到期" : "未设有效期"} · {dup.lotNumber || "未标批号"} · {dup.price == null ? "无单价" : "¥" + dup.price}
-            {dup.type === "CONSUMABLE" && draft.type === dup.type && !dup.openedOn && dup.remainingPercent === 100 && (!draft.barcode || draft.barcode === dup.barcode) &&
+            {canRestock(dup) && draft.type === dup.type && !draft.barcode &&
               <button type="button" className="btn-ghost min-h-10" disabled={dup.unit !== draft.unit || saving} aria-pressed={restock?.id === dup.id} onClick={() => { setRestock(dup); setError(""); setMoreOpen(true); }}>{dup.unit !== draft.unit ? "单位不同" : restock?.id === dup.id ? "已选补货" : "给这条补货"}</button>}
           </p>)}
         </div>}

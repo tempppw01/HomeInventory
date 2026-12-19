@@ -16,3 +16,14 @@ export function stockLots(items: readonly Item[]) {
     return { rows, quantity, first: rows[0] };
   });
 }
+
+/** 按商品条码查找可关联的库存记录，供补货和快速录入使用。 */
+export function barcodeMatches(items: readonly Item[], barcode: string, editingId?: string) {
+  const code = barcode.trim();
+  if (!code) return [];
+  return items.filter((item) => !item.deletedAt && item.id !== editingId && item.barcode === code);
+}
+
+export function canRestock(item: Pick<Item, "deletedAt" | "type" | "openedOn" | "remainingPercent">) {
+  return !item.deletedAt && item.type === "CONSUMABLE" && !item.openedOn && item.remainingPercent === 100;
+}
