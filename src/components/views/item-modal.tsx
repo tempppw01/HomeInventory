@@ -66,6 +66,7 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
   const [typeGuess, setTypeGuess] = useState<ItemTypeGuess | null>(null);
   const normalizedName = normalizedItemName(draft.name);
   const commonTemplate = !item && normalizedName ? findCommonItemTemplate(draft.name) : null;
+  const [restock, setRestock] = useState<Item | null>(null);
   const duplicates = !item && normalizedName ? allItems.filter((entry) => normalizedItemName(entry.name) === normalizedName) : [];
   const similarItems = !item && normalizedName.length >= 2 ? allItems.filter((entry) => {
     const entryName = normalizedItemName(entry.name);
@@ -222,12 +223,15 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
     // 数量 0 的物品不会出现在任何列表里(列表只取 quantity > 0),
     // 保存成功却查无此物会被当成数据丢失,所以在提交前就拦住。
     if (!Number.isFinite(quantity) || quantity <= 0) { setError(isCountUnit(draft.unit) ? "数量至少填 1。如果已经用完，可以先加入采购清单。" : "数量必须大于 0，可填写小数。"); return; }
+    if (restock && (!duplicates.some(i => i.id === restock.id) || draft.unit !== restock.unit || draft.type !== restock.type)) {
+      setError("物品名称、类型或单位已变动，请取消补货后重新选择"); return;
+    }
     setQtyText(String(quantity));
     submittingRef.current = true;
     setSaving(true); setError("");
     try {
       const payload = { ...(draft.type === "DURABLE" ? { ...draft, expiryDate: "", openedOn: "", openDays: "" } : draft), quantity, price: parsedPrice };
-      const body = { ...payload, recordPurchase, purchaseStore, allowAnalysis };
+      const body = { ...payload, recordPurchase, purchaseStore, allowAnalysis, restock: restock ? { id: restock.id, updatedAt: restock.updatedAt } : undefined };
       // 录入物品走 provider 的动作:在线时它带同一把 opId 直发,断网时记进离线队列。
       // 编辑只提交变化字段，遇到版本冲突后由用户核对。
       if (!item && onCreate) {
@@ -356,8 +360,11 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
 
     {(duplicates.length > 0 || similarItems.length > 0 || commonTemplate) && (
       <div className="rounded-2xl px-3 py-2.5 text-xs leading-5" style={{ background: "var(--warning-soft, #fff4dc)", color: "var(--warning-strong)" }}>
-        {duplicates.length > 0 && <div>已有 {duplicates.length} 条同名记录。本次将单独录入。
-          {duplicates.slice(0, 3).map((dup) => <p className="my-1" key={dup.id}>{dup.location?.name || "未设置位置"} · {dup.quantity} {dup.unit} · {dup.expiryDate ? localDateOf(dup.expiryDate) + " 到期" : "未设有效期"}</p>)}
+        {duplicates.length > 0 && <div>已有 {duplicates.length} 条同名记录。{!restock && "本次将单独录入。"}
+          {duplicates.map((dup) => <p className="my-1 flex flex-wrap items-center justify-between gap-1" key={dup.id}>{dup.location?.name || "未设置位置"} · {dup.quantity} {dup.unit} · {dup.expiryDate ? localDateOf(dup.expiryDate) + " 到期" : "未设有效期"} · {dup.lotNumber || "未标批号"} · {dup.price == null ? "无单价" : "¥" + dup.price}
+            {dup.type === "CONSUMABLE" && draft.type === dup.type && !dup.openedOn && dup.remainingPercent === 100 && (!draft.barcode || draft.barcode === dup.barcode) &&
+              <button type="button" className="btn-ghost min-h-10" disabled={dup.unit !== draft.unit || saving} aria-pressed={restock?.id === dup.id} onClick={() => { setRestock(dup); setError(""); }}>{dup.unit !== draft.unit ? "单位不同" : restock?.id === dup.id ? "已选补货" : "给这条补货"}</button>}
+          </p>)}
         </div>}
         {duplicates.length === 0 && similarItems.length > 0 && <p className="m-0">找到相似物品:{similarItems.slice(0, 2).map((similar) => similar.name).join("、")}。</p>}
         {commonTemplate && <p className="m-0 mt-1">常用模板:{commonTemplate.category} · {commonTemplate.type === "CONSUMABLE" ? "消耗品" : "耐用品"}<button type="button" onClick={applyTemplate} className="ml-2 font-bold" style={{ color: "var(--primary)" }}>套用</button></p>}
@@ -463,6 +470,11 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
         <button type="button" onClick={focusExpiry} className="min-h-10 shrink-0 font-bold underline">填写有效期</button>
       </div>
     )}
+    {restock && <div className="rounded-xl bg-[var(--surface-soft)] p-3 text-sm" role="status">
+      <strong>补货至 {restock.name} · {restock.location?.name || "未设置位置"} · {restock.lotNumber || "未标批号"}</strong>
+      <p>原有 {restock.quantity} {restock.unit}，新增 {qtyText || "—"} {draft.unit}。仅增加数量，沿用原批次、日期和其他资料。记账只计算本次新增量。不同批次请单独录入。</p>
+      <button type="button" className="btn-ghost" disabled={saving} onClick={() => {setRestock(null); setError("");}}>改为单独录入</button>
+    </div>}
     {error && <p role="alert" className="m-0 rounded-xl p-2.5 text-sm" style={{ color: "var(--danger-strong)", background: "var(--surface-solid)" }}>{error}</p>}
     {!item && aiAvailable && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={allowAnalysis} onChange={e => setAllowAnalysis(e.target.checked)}/>保存后允许 AI 服务商分析名称、分类、数量、单位、提醒线、位置、日期和备注</label>}
     {!item && onContinue && <label className="flex min-h-11 items-center gap-2 text-sm font-bold"><input type="checkbox" className="size-5 accent-[var(--primary)]" checked={keepGoing} onChange={e => setKeepGoing(e.target.checked)} />保存后继续录入，保留位置和分类</label>}
@@ -475,7 +487,7 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
         setBaseline(next); setBase(latest); setLatest(null); setError(""); setMoreOpen(true);
         setHint("已更新表单，核对后再保存");
       }} />}
-    {hint && !error && <p className="m-0 rounded-xl p-2.5 text-sm font-bold" style={{ background: "var(--success-soft)", color: "var(--success)" }}>{hint}</p>}<div className="sticky bottom-0 -mx-5 flex gap-2.5 border-t bg-[var(--surface-solid)] px-5 pb-1 pt-3 sm:-mx-6 sm:px-6" style={{ borderColor: "var(--hairline)" }}><button type="button" onClick={requestClose} className="btn-ghost min-h-11 flex-1">取消</button>{!item && <button type="button" onClick={saveAsTemplate} className="btn-ghost min-h-11 shrink-0 px-3" title="保存名称、分类、单位和常用设置">存为模板</button>}<button disabled={Boolean(latest) || saving || uploading || aiLoading} className="btn-primary min-h-11 flex-1 disabled:opacity-60">{saving ? "保存中…" : item ? "保存修改" : keepGoing ? "保存并继续" : "快速保存"}</button></div>
+    {hint && !error && <p className="m-0 rounded-xl p-2.5 text-sm font-bold" style={{ background: "var(--success-soft)", color: "var(--success)" }}>{hint}</p>}<div className="sticky bottom-0 -mx-5 flex gap-2.5 border-t bg-[var(--surface-solid)] px-5 pb-1 pt-3 sm:-mx-6 sm:px-6" style={{ borderColor: "var(--hairline)" }}><button type="button" onClick={requestClose} className="btn-ghost min-h-11 flex-1">取消</button>{!item && <button type="button" onClick={saveAsTemplate} className="btn-ghost min-h-11 shrink-0 px-3" title="保存名称、分类、单位和常用设置">存为模板</button>}<button disabled={Boolean(latest) || saving || uploading || aiLoading} className="btn-primary min-h-11 flex-1 disabled:opacity-60">{saving ? "保存中…" : item ? "保存修改" : restock ? "确认补货" : keepGoing ? "保存并继续" : "快速保存"}</button></div>
   </form></Modal>{scanProduct && <QrScannerModal title="扫描商品条码" hint="支持原生条码识别的设备可扫描 EAN 或 UPC。也可手动输入。" onClose={() => setScanProduct(false)} onDetect={code => {
     if (!validTradeCode(code)) return "unknown";
     set("barcode",code); setScanProduct(false); return "matched";

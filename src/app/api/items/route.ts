@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { normalizedPurchaseName } from "@/lib/shopping-list";
+import { localDateOf } from "@/lib/local-date";
 import { prisma } from "@/lib/prisma";
 import { itemSchema } from "@/lib/validation";
 import { apiError, requireWritableUser } from "@/lib/api";
@@ -36,6 +39,8 @@ export async function GET(request: NextRequest) {
   }
 }
 
+class RestockConflict extends Error {}
+
 export async function POST(request: NextRequest) {
   try {
     const user = await requireWritableUser();
@@ -48,7 +53,30 @@ export async function POST(request: NextRequest) {
     // 客户端(含离线队列重放)带的唯一操作号:同一个号只录入一次。
     // 断网时记下的「录入物品」会在恢复网络后重放,而重放多一次就是家里凭空多一件东西。
     const opId = normalizeOpId(request.headers.get("x-guiwu-op-id"));
+    const target = z.object({ id: z.string().min(1).max(80), updatedAt: z.string().datetime() }).optional().parse(input.restock);
+    if (target && (!opId || data.quantity <= 0 || parsed.quantity !== data.quantity)) {
+      return NextResponse.json({ error: "补货需要操作编号和有效的新增数量" }, { status: 400 });
+    }
     const outcome = await runOnce(opId, "item.create", () => prisma.$transaction(async (tx) => {
+      if (target) {
+        const row = await tx.item.findUnique({ where: { id: target.id } });
+        if (!row || row.deletedAt || row.updatedAt.toISOString() !== target.updatedAt) throw new RestockConflict("记录已变动，请刷新库存后重新选择补货对象");
+        if (row.type !== "CONSUMABLE" || data.type !== row.type || normalizedPurchaseName(row.name) !== normalizedPurchaseName(data.name) ||
+            row.unit !== data.unit || row.openedOn || data.openedOn || row.remainingPercent !== 100 || data.remainingPercent !== 100 ||
+            (data.barcode && row.barcode !== data.barcode) || (data.locationId && data.locationId !== row.locationId) ||
+            (data.lotNumber && data.lotNumber !== row.lotNumber) || (data.expiryDate && localDateOf(data.expiryDate) !== localDateOf(row.expiryDate)) ||
+            (data.price != null && row.price !== data.price)) throw new RestockConflict("规格、批次、余量或单价不一致，请单独录入");
+        const quantity = Number((row.quantity + data.quantity).toFixed(10));
+        if (quantity <= row.quantity || quantity > 999999) throw new RestockConflict("请检查补货后的总数量");
+        const changed = await tx.item.updateMany({ where: { id: row.id, updatedAt: row.updatedAt, deletedAt: null }, data: { quantity } });
+        if (!changed.count) throw new RestockConflict("记录已变动，请刷新后再试");
+        if (recordPurchase && data.price != null) await tx.priceRecord.create({ data: {
+          itemId: row.id, itemName: row.name, category: row.category, unitPrice: data.price, quantity: data.quantity,
+          totalPrice: data.price * data.quantity, purchasedAt: data.purchaseDate || new Date(), store: purchaseStore,
+        } });
+        await tx.activityLog.create({ data: { action: "UPDATE", itemId: row.id, itemName: row.name, userId: user.id, detail: "补货 +" + data.quantity + row.unit } });
+        return tx.item.findUniqueOrThrow({ where: { id: row.id }, include: { location: true } });
+      }
       // 后台自动洞察:不依赖任何用户操作,保存时就把存放建议与标签算好。
       const created = await tx.item.create({ data: { ...data, itemCode: createItemCode(), ...itemInsightFields({ name: data.name, category: data.category, unit: data.unit, type: data.type as unknown as "DURABLE" | "CONSUMABLE" }) }, include: { location: true } });
       if (recordPurchase && data.price != null) {
@@ -72,9 +100,10 @@ export async function POST(request: NextRequest) {
     // 放进事务里:此前是「先查后建」,并发请求会各建一条(实测 6 个并发 → 6 条重复建议)
     await prisma.$transaction((tx) => ensureRestockSuggestion(tx, item));
     // 后台自动分析:不 await,保存立刻返回;结果稍后写回 aiSummary 等字段。
-    if (input.allowAnalysis === true) enqueueItemAnalysis(item.id);
+    if (!target && input.allowAnalysis === true) enqueueItemAnalysis(item.id);
     return NextResponse.json(item, { status: 201 });
   } catch (error) {
+    if (error instanceof RestockConflict) return NextResponse.json({ error: error.message }, { status: 409 });
     return apiError(error);
   }
 }
