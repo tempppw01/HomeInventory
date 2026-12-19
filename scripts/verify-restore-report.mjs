@@ -47,6 +47,10 @@ const backup = {
   shopping: [],
 };
 
+const preview = await api("POST", "/api/backup/restore/preview", backup);
+check("演练报告区分有效记录和错误行", preview.status === 200 && preview.json.preview === true && preview.json.items === 1 && preview.json.skipped.total === 3);
+const repeated = await api("POST", "/api/backup/restore/preview", backup);
+check("再次演练时物品仍待新增", repeated.json?.items === 1 && repeated.json?.duplicated.total === 0);
 const restored = await api("POST", "/api/backup/restore", backup);
 check("恢复接口不报错(老备份里有坏行属于正常,不该整份失败)", restored.status === 200, `status=${restored.status} ${JSON.stringify(restored.json).slice(0, 120)}`);
 check("合规的那一行确实恢复了", Number(restored.json?.items) === 1, `items=${restored.json?.items}`);

@@ -9,10 +9,10 @@ import { activityLabel } from "@/lib/activity-label";
 import { csvToItems, importResultText } from "@/lib/csv-import";
 import { SettingsBadge, SettingsRow, SettingsSection, SettingsSelect } from "@/components/settings-primitives";
 import { ListRow } from "@/components/ui-kit";
-import { useConfirm } from "@/components/confirm-dialog";
+import { RestoreDialog } from "./restore-dialog";
 
 export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWER" | null; onToast: (message: string) => void }) {
-  const askConfirm = useConfirm();
+  const [restore, setRestore] = useState<{ name: string; body: string } | null>(null);
   const [members, setMembers] = useState<{ id: string; name: string; color: string }[]>([]);
   const [name, setName] = useState("");
   const [activity, setActivity] = useState<{ id: string; action: string; itemName: string | null; createdAt: string }[]>([]);
@@ -23,9 +23,6 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
   // 自动备份状态:界面上要能看出它有没有在跑(此前完全没有显示)。
   // `database` 是**本库指纹**:文件名里的 6 位十六进制就是它,界面据此把「本机 / 另一份库」标清楚。
   const [autoBackup, setAutoBackup] = useState<{ lastAutoBackupAt: string | null; keep: number; files: number; fileNames?: string[]; database?: string | null; fileOrigins?: Record<string, string | null>; stale: boolean } | null>(null);
-  // `load` 依赖 role(管理员才拉自动备份那两项),所以用 useCallback 固定下来并作为 effect 的依赖:
-  // 此前写成 useEffect(load, []),而 load 里读了 role —— 角色稍后到位(会话异步加载完)时,
-  // 这个 effect 不会再跑一次,数据就停在「按空角色拉的那一份」。lint 也一直在报这条。
   const load = useCallback(() => {
     fetch("/api/members").then((r) => r.json()).then(setMembers).catch(() => undefined);
     if (role === "ADMIN") fetch("/api/backup/auto").then((r) => (r.ok ? r.json() : null)).then((data) => data && setAutoBackup(data)).catch(() => undefined);
@@ -53,14 +50,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
   // 服务器本来就每天写一份到磁盘,直接让它自己读。
   const restoreFromServerFile = async (fileName: string) => {
     if (!fileName) return;
-    if (!(await askConfirm(`将把服务器上的 ${fileName} 合并恢复到当前家庭(重复数据会自动跳过)。`, { title: "从服务器备份恢复", confirmLabel: "开始恢复" }))) return;
-    try {
-      const response = await fetch("/api/backup/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fromFile: fileName }) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "恢复失败");
-      onToast(`已从 ${result.sourceFile ?? fileName} 恢复 ${result.items} 件物品、${result.locations} 个空间`);
-      load();
-    } catch (error) { onToast(error instanceof Error ? error.message : "恢复失败"); }
+    setRestore({ name: fileName, body: JSON.stringify({ fromFile: fileName }) });
   };
   const addMember = async () => { if (!name.trim()) return; const response = await fetch("/api/members", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }); if (response.ok) { setName(""); load(); onToast("成员已添加"); } };
   const importFile = async (file?: File) => {
@@ -108,18 +98,13 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
   const restoreBackup = async (file?: File) => { if (!file) return;
   // 先比大小:超限的话服务端会以「请求内容不是合法的 JSON」拒绝,那句话会把人带偏。
   if (file.size > MAX_BACKUP_BYTES) { onToast(backupTooLargeMessage(file.size)); return; }
-  try { let backup; try { backup = JSON.parse(await file.text()); } catch { onToast("这个文件不是有效的完整备份 JSON,请选择「导出完整备份」生成的文件"); return; } const counts = { items: Array.isArray(backup.items) ? backup.items.length : 0, locations: Array.isArray(backup.locations) ? backup.locations.length : 0, shopping: Array.isArray(backup.shopping) ? backup.shopping.length : 0, priceRecords: Array.isArray(backup.priceRecords) ? backup.priceRecords.length : 0, members: Array.isArray(backup.members) ? backup.members.length : 0 }; if (!counts.items && !counts.locations && !counts.shopping) throw new Error("备份文件中没有可恢复的数据"); const summary = `将检查 ${counts.items} 件物品、${counts.locations} 个空间、${counts.shopping} 条采购${counts.priceRecords ? `、${counts.priceRecords} 条价格记录` : ""}${counts.members ? `、${counts.members} 位成员` : ""}，重复数据会自动跳过;格式不认识的行也会被跳过,恢复完会告诉你跳了哪些。`; if (!(await askConfirm(summary, { title: "恢复完整备份", confirmLabel: "开始恢复" }))) return; const response = await fetch("/api/backup/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(backup) }); const result = await response.json(); if (!response.ok) throw new Error(result.error || "恢复失败"); const skippedTotal = Number(result.skipped?.total ?? 0);
-  const duplicatedTotal = Number(result.duplicated?.total ?? 0); const firstSkip = Array.isArray(result.skipped?.examples) ? result.skipped.examples[0] : null; const base = `已合并恢复 ${result.items} 件物品、${result.locations} 个空间、${result.priceRecords || 0} 条价格记录`;
-  // 超过单次上限而没恢复的部分必须说出来:静默少恢复,用户会以为「备份就是这些」。
-  const truncatedTotal = Number(result.truncatedTotal ?? 0);
-  const TRUNCATED_LABELS: Record<string, string> = { locations: "空间", items: "物品", shopping: "采购", priceRecords: "价格记录", members: "成员", tasks: "任务", audits: "盘点", activities: "活动记录", preferences: "偏好设置" };
-  const truncatedText = Object.entries(result.truncated ?? {}).map(([key, value]) => `${TRUNCATED_LABELS[key] ?? key} ${value}`).join("、");
-  const notes = [
-    duplicatedTotal > 0 ? `${duplicatedTotal} 条与库里已有的重复,已跳过` : "",
-    skippedTotal > 0 ? `${skippedTotal} 行格式不认识,没进${firstSkip ? `(第 ${firstSkip.row} 行:${firstSkip.reason})` : ""}` : "",
-    truncatedTotal > 0 ? `另有 ${truncatedTotal} 条超过单次恢复上限,没有恢复(${truncatedText});请分两次导入或改用重新部署` : "",
-  ].filter(Boolean);
-  onToast(notes.length ? `${base};${notes.join(";")}` : base); } catch (error) { onToast(error instanceof Error ? error.message : "恢复失败"); } };
+    try {
+      const body = await file.text();
+      const backup = JSON.parse(body);
+      if (!backup || typeof backup !== "object" || "fromFile" in backup) throw new Error();
+      setRestore({ name: file.name, body });
+    } catch { onToast("请选择导出的完整备份 JSON 文件"); }
+  };
 
   // 完整备份与恢复备份是管理员专属(接口对成员返回 403),别把按钮摆在成员面前
   const isAdmin = role === "ADMIN";
@@ -138,7 +123,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
     <SettingsRow
       icon={Download}
       title="备份与迁移"
-      description="完整备份不包含登录密码和 API 密钥；恢复只添加缺失数据，不会清空当前家庭记录。"
+      description="完整备份不包含登录密码和 API 密钥；恢复前可预览变更，已有空间和偏好设置可能更新。"
       stacked
       control={<div className="flex w-full flex-wrap gap-2 sm:justify-end">{isAdmin && <p className="w-full text-sm muted">JSON 只保存照片地址。迁移服务器时，请同时备份本地上传目录，或保留原对象存储。</p>}{/* 备份动作按「按钮组右对齐」统一 */}
         {isAdmin && <a className="btn-primary flex items-center gap-2 text-xs" href="/api/backup"><Download size={14} />导出完整备份</a>}
@@ -150,7 +135,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
             所以把导出的文件再导回同一个库,每件物品会变成两条(实测),
             而右边那条「合并恢复备份」是会去重的。两个入口长得像,不写清楚用户就会踩(2026-11-29)。 */}
         {!isViewer && <label title="批量新建:同名也会新建一条(要合并已有数据请用「合并恢复备份」)" className="file-label btn-ghost flex cursor-pointer items-center gap-2 text-xs"><Upload size={14} />导入物品<input type="file" accept="application/json,.json,text/csv,.csv" className="sr-only" onChange={(e) => importFile(e.target.files?.[0])} /></label>}
-        {isAdmin && <label title="会合并已有数据:重复的自动跳过" className="file-label btn-ghost flex cursor-pointer items-center gap-2 text-xs"><History size={14} />合并恢复备份<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => restoreBackup(e.target.files?.[0])} /></label>}
+        {isAdmin && <label title="先预览变更，再确认恢复" className="file-label btn-ghost flex cursor-pointer items-center gap-2 text-xs"><History size={14} />合并恢复备份<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { void restoreBackup(e.target.files?.[0]); e.target.value = ""; }} /></label>}
       </div>}
     />
 
@@ -193,6 +178,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
       </div>}
     />
 
+      {isAdmin && <>
       <SettingsRow
         icon={DatabaseBackup}
         title="自动备份状态"
@@ -207,6 +193,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
             : "还没有成功执行过。请确认服务端 data/backups 目录可写。"}
         {autoBackupStale ? " 已经超过两天没有成功备份,点上面的「导出完整备份」先手动存一份。" : ""}
       </p>
+      </>}
       {/* 备份超过上传上限(64 MB)时,「合并恢复备份」那条路走不通 ——
           服务器本来就每天写一份到磁盘,直接让它自己读那份文件即可。 */}
       {isAdmin && (autoBackup?.fileNames?.length ?? 0) > 0 && (
@@ -226,7 +213,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
             ] as const)}
             className="min-h-10"
           />
-          <button type="button" className="btn-ghost h-10 min-h-10 px-3 text-xs" onClick={() => restoreFromServerFile(serverFile || autoBackup?.fileNames?.at(-1) || "")}>恢复这一份</button>
+          <button type="button" className="btn-ghost h-10 min-h-10 px-3 text-xs" onClick={() => restoreFromServerFile(serverFile || autoBackup?.fileNames?.at(-1) || "")}>预览恢复</button>
         </div>
       )}
       {isAdmin && (autoBackup?.fileNames?.length ?? 0) > 0 && (
@@ -243,6 +230,7 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
       control={<div className="w-full">{activity.slice(0, 5).map((entry) => <ListRow key={entry.id} title={<span className="block whitespace-normal break-words">{activityLabel(entry.action)} · {entry.itemName || "物品"}</span>} trailing={<span className="shrink-0 text-xs muted">{new Date(entry.createdAt).toLocaleDateString("zh-CN")}</span>} />)}</div>}
     />
 
+    {isAdmin && restore && <RestoreDialog source={restore} onClose={() => setRestore(null)} onDone={load} />}
     <ScanActivityPanel onToast={onToast} />
   </SettingsSection>;
 }
