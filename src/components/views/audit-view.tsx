@@ -59,6 +59,7 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
   const [finished, setFinished] = useState(false);
   const [working, setWorking] = useState(false);
   const [locationId, setLocationId] = useState("ALL");
+  const [auditPage, setAuditPage] = useState(1);
   const [history, setHistory] = useState<{ at: string; total: number; confirmed: number; locationName: string }[]>(() => {
     if (typeof window === "undefined") return [];
 
@@ -106,6 +107,7 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
   const trend = auditTrend(history);
   const trendText = auditTrendText(trend);
   const scopedItems = locationId === "ALL" ? items : items.filter((item) => item.locationId === locationId);
+  const visibleScopedItems = scopedItems.slice(0, auditPage * 40);
   const scopeName = locationId === "ALL" ? "全部空间" : locations.find((location) => location.id === locationId)?.name || "当前空间";
 
   const validConfirmed = new Set([...confirmed].filter((id) => items.some((item) => item.id === id)));
@@ -315,7 +317,7 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
           </label>
         }
       >
-        {scopedItems.length ? scopedItems.map((item) => {
+        {scopedItems.length ? visibleScopedItems.map((item) => {
           const checked = confirmed.has(item.id);
           return (
             <div key={item.id}>
@@ -349,6 +351,7 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
             </div>
           );
         }) : <Empty icon={ClipboardCheck} title="这个空间没有可盘点的物品" text="换一个空间,或先录入物品后再来核对。" />}
+        {visibleScopedItems.length < scopedItems.length && <div className="flex justify-center border-t pt-3" style={{ borderColor: "var(--hairline)" }}><button type="button" className="btn-ghost min-h-11 px-5 text-sm" onClick={() => setAuditPage((current) => current + 1)}>还有 {scopedItems.length - visibleScopedItems.length} 件物品,加载更多</button></div>}
       </Panel>
 
       {unconfirmed.length > 0 && (

@@ -20,6 +20,8 @@ export function TasksView({ tasks, onAdd, onToggle, onDelete }: { tasks: Househo
   const readOnly = useContext(ReadOnlyContext);
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const dueSoon = tasks.filter((task) => new Date(task.dueAt).getTime() <= today.getTime() + 7 * 86400000);
+  const [page, setPage] = useState(1);
+  const visibleTasks = tasks.slice(0, page * 20);
   const summary = tasks.length ? `接下来 7 天有 ${dueSoon.length} 项任务` : "还没有安排任务,从一个会重复的小事开始";
   return (
     <Screen
@@ -32,7 +34,7 @@ export function TasksView({ tasks, onAdd, onToggle, onDelete }: { tasks: Househo
         description={<span className="inline-flex items-center gap-1.5"><Repeat2 size={14} />{summary}</span>}
         actions={tasks.length ? <span className="shrink-0 text-xs font-bold muted">共 {tasks.length} 项</span> : undefined}
       >
-        {tasks.length ? tasks.map((task) => <TaskRow key={task.id} task={task} onToggle={() => onToggle(task)} onDelete={() => onDelete(task)} />)
+        {tasks.length ? <>{visibleTasks.map((task) => <TaskRow key={task.id} task={task} onToggle={() => onToggle(task)} onDelete={() => onDelete(task)} />)}{visibleTasks.length < tasks.length && <div className="flex justify-center border-t pt-3" style={{ borderColor: "var(--hairline)" }}><button type="button" className="btn-ghost min-h-11 px-5 text-sm" onClick={() => setPage((current) => current + 1)}>还有 {tasks.length - visibleTasks.length} 项任务,加载更多</button></div>}</>
  : <Empty icon={ListTodo} title="还没有安排任务" text="从一次清洁或保养开始,让家务变得有节奏。" action={readOnly ? undefined : <button onClick={onAdd} className="btn-primary min-h-11 px-4">安排第一个任务</button>} />}
       </Panel>
     </Screen>

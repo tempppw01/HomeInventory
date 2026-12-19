@@ -3,6 +3,14 @@
 本项目的重要变更都记录在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [v0.1.180] - 2026-12-20
+
+- 家庭任务列表增加分批加载，每次显示 20 项，任务较多时仍保留真实总数与接下来七天的统计。
+- 盘点核对表增加分批加载，每次显示 40 件，确认、调整实数和导出结果继续按当前全部范围计算。
+- 任务与盘点的加载更多按钮均保留清晰的剩余数量、键盘可操作能力和移动端触控高度。
+- 保持采购清单、物品页四种展示方式、家庭空间模板以及此前通过的无障碍和窄屏布局标准。
+- 本次改动不涉及数据结构和数据库迁移，已有家庭数据不需要执行额外操作。
+
 ## [v0.1.179] - 2026-12-19
 
 - 修复窄屏布局检查发现的四个视图切换按钮触控区不足问题，移动端统一提升到 44px。
@@ -6656,6 +6664,7 @@ if (expired.length) return `有 ${expired.length} 件已经过期,建议先处�
 [v0.0.9]: https://github.com/tempppw01/HomeInventory/compare/v0.0.8...v0.0.9
 [v0.0.8]: https://github.com/tempppw01/HomeInventory/compare/v0.0.7...v0.0.8
 [v0.0.7]: https://github.com/tempppw01/HomeInventory/releases/tag/v0.0.7
+
 
 
 
