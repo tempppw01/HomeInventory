@@ -187,7 +187,7 @@ export const itemSchema = z.object({
 });
 
 export const itemPatchSchema = itemSchema.partial().extend({
-  auditReason: z.enum(["盘点纠正", "过期丢弃", "破损", "赠送", "漏记入库"]).optional(),
+  auditReason: z.enum(["撤销盘点调整", "盘点纠正", "过期丢弃", "破损", "赠送", "漏记入库"]).optional(),
 });
 
 // Used by the AI import flow. Keep purchase bookkeeping out of this endpoint so

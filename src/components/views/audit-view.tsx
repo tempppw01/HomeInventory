@@ -53,6 +53,7 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
   const [scanValue, setScanValue] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [adjust, setAdjust] = useState<Item | null>(null);
+  const [corrections, setCorrections] = useState<{ before: Item; after: Item; reason: string; checked: boolean }[]>([]);
   const [actual, setActual] = useState("");
   const [reason, setReason] = useState("盘点纠正");
   const [finished, setFinished] = useState(false);
@@ -141,7 +142,7 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
     onToast(auditSummaryText(rows.length, confirmed.size) + ",已导出");
   };
 
-  const restart = () => { void askConfirm("重新开始本次盘点?当前确认记录会清空。", { title: "重新开始盘点", confirmLabel: "重新开始", tone: "danger" }).then((ok) => { if (ok) updateConfirmed(new Set()); }); };
+  const restart = () => { void askConfirm("重新开始本次盘点?当前确认记录会清空。", { title: "重新开始盘点", confirmLabel: "重新开始", tone: "danger" }).then((ok) => { if (ok) {setCorrections([]); updateConfirmed(new Set());} }); };
   const handleScan = (raw = scanValue): "matched" | "duplicate" | "unknown" => {
     const value = normalizeScannedCode(raw);
     if (!value) return "unknown";
@@ -187,6 +188,7 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
         setServerAudits((count) => (typeof count === "number" ? count + 1 : count));
       })
       .catch((error) => onToast(`本次盘点只在本机留了记录:同步到服务端失败(${error instanceof Error ? error.message : "网络问题"})。换设备或清缓存后就看不到它了。`));
+    setCorrections([]);
     setFinished(true);
     if (!unconfirmed.length) localStorage.removeItem(storageKey);
   };
@@ -220,6 +222,24 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
       description="扫码或点一下,把家里的东西挨个核对一遍。"
       actions={<button className="btn-primary flex min-h-11 items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50" onClick={finish} disabled={readOnly} title={readOnly ? "只读账号不能结束盘点" : undefined}><Check size={16} />结束盘点</button>}
     >
+      {!readOnly && corrections.length > 0 && <Panel title="本页最近调整" description="每件保留最后一次，可在结束本次盘点前撤销。刷新或离开后清空。">
+        {corrections.map(({before, after, reason, checked}) => <div key={before.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>{before.name} · {reason} · {before.quantity} → {after.quantity} {after.unit}</span>
+          <button disabled={working} className="btn-ghost min-h-11" onClick={async () => {
+            if (!await askConfirm(before.name + " 将恢复到 " + before.quantity + before.unit, {title:"撤销盘点调整", confirmLabel:"恢复库存"})) return;
+            setWorking(true);
+            try {
+              await request("/api/items/" + before.id, {method:"PATCH", headers:{"x-item-version":after.updatedAt}, body:JSON.stringify({quantity:before.quantity, auditReason:"撤销盘点调整"})});
+              setCorrections(rows => rows.filter(r => r.before.id !== before.id));
+              const next = new Set(confirmed);
+              if (checked) next.add(before.id); else next.delete(before.id);
+              updateConfirmed(next);
+              onToast("已恢复盘点前的数量");
+            } catch (error) { onToast(error instanceof Error ? error.message : "撤销失败"); }
+            finally { setWorking(false); await onRefresh(); }
+          }}>撤销调整</button>
+        </div>)}
+      </Panel>}
       <Panel
         title="盘点总览"
         description={history[0] ? `${historyOnDeviceOnly ? "本机记录的最近一次盘点" : "最近盘点"}:${new Date(history[0].at).toLocaleDateString("zh-CN")} · ${history[0].confirmed}/${history[0].total} 件 · ${history[0].locationName}` : "第一次盘点?先扫一个二维码试试。"}
@@ -314,7 +334,8 @@ export function AuditView({ items, locations, onRefresh, onToast }: { items: Ite
                 if (!await askConfirm(adjust.name + " · " + adjust.quantity + " → " + quantity + " " + adjust.unit + " · " + reason, {title:"确认盘点差异",confirmLabel:"更新库存"})) return;
                 setWorking(true);
                 try {
-                  await request("/api/items/" + item.id,{method:"PATCH",headers:{"x-item-version":adjust.updatedAt},body:JSON.stringify({quantity,auditReason:reason})});
+                  const after = await request<Item>("/api/items/" + item.id,{method:"PATCH",headers:{"x-item-version":adjust.updatedAt},body:JSON.stringify({quantity,auditReason:reason})});
+                  setCorrections(rows => [{before: adjust, after, reason, checked}, ...rows.filter(r => r.before.id !== item.id)]);
                   updateConfirmed(new Set([...validConfirmed,item.id])); setAdjust(null); onToast("库存已更新，差异已记入活动记录");
                 } catch (error) { onToast(error instanceof Error ? error.message : "调整失败"); }
                 finally { await onRefresh(); setWorking(false); }

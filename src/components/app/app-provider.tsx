@@ -432,17 +432,20 @@ function useAppState() {
         const rows = accountQueue(await listOperations(), accountId);
         const work = options.retryId ? rows.failed.filter(r => r.opId === options.retryId) : rows.pending;
         let changed = false;
+        let undo: { id: string; label: string } | undefined;
         for (const row of work) {
           if (options.respectBackoff && !shouldAttemptNow(row)) break;
           try {
-            await request(row.url, { method: row.method, body: row.body === null ? undefined : JSON.stringify(row.body),
+            const receipt = await request<{ activityId?: string }>(row.url, { method: row.method, body: row.body === null ? undefined : JSON.stringify(row.body),
               headers: { "x-guiwu-op-id": row.opId, "x-guiwu-account": accountId } });
+            if (row.url.endsWith("/consume") && receipt?.activityId) undo = { id: receipt.activityId, label: row.label };
           } catch (error) {
             const status = (error as { status?: number })?.status ?? null;
             const blocked = !isRetryable(status) && status !== 401;
             const lastError = error instanceof Error ? error.message : "发送失败";
             await putOperation({ ...row, attempts: row.attempts + 1, lastAttemptAt: Date.now(), lastError, blocked });
             if (!blocked) break;
+            undo = undefined;
             setToast(row.label + " 未完成，已保留在同步中心");
             changed = true;
             continue;
@@ -451,6 +454,18 @@ function useAppState() {
           changed = true;
         }
         if (changed) await refresh();
+        if (undo) {
+          const { id, label } = undo;
+          setToast(label + " · 已同步");
+          setToastAction({ label: "撤销消耗", onClick: async () => {
+            setToastAction(null);
+            try {
+              await request("/api/activity/" + id + "/undo", { method: "POST" });
+              setToast("已恢复到原批次");
+              await refresh();
+            } catch (error) { setToast(error instanceof Error ? error.message : "撤销失败"); }
+          } });
+        }
       };
       if (navigator.locks) await navigator.locks.request("guiwu-outbox", send);
       else await send();
