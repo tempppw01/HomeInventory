@@ -25,13 +25,12 @@ export function DataTools({ role, onToast }: { role: "ADMIN" | "MEMBER" | "VIEWE
   const [autoBackup, setAutoBackup] = useState<{ lastAutoBackupAt: string | null; keep: number; files: number; fileNames?: string[]; database?: string | null; fileOrigins?: Record<string, string | null>; stale: boolean } | null>(null);
   const load = useCallback(() => {
     fetch("/api/members").then((r) => r.json()).then(setMembers).catch(() => undefined);
-    if (role === "ADMIN") fetch("/api/backup/auto").then((r) => (r.ok ? r.json() : null)).then((data) => data && setAutoBackup(data)).catch(() => undefined);
     fetch("/api/activity").then((r) => {
       const header = r.headers.get("x-total-count");
       if (header && /^\d+$/.test(header)) setActivityTotal(Number(header));
       return r.json();
     }).then(setActivity).catch(() => undefined);
-  }, [role]);
+  }, []);
   useEffect(() => { load(); }, [load]);
 
   // 自动备份状态单独拉:渲染期不能调 Date.now()(react-hooks/purity),所以在这里算好「是否过期」。
