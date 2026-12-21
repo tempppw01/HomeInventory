@@ -85,10 +85,11 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
     setSortMode(mode);
     try { localStorage.setItem("home-inventory-item-sort", mode); } catch { /* 隐私模式忽略 */ }
   };
-  const queryKey = `${search}|${filter}|${categoryFilter}|${sortMode}`;
-  const [page, setPage] = useState({ key: queryKey, count: PAGE_SIZE });
   const [coldOnly, setColdOnly] = useState(false);
   const [usedUpOnly, setUsedUpOnly] = useState(false);
+  // 所有会改变结果集的条件都参与分页键，切换空间或快筛后从第一页开始。
+  const queryKey = JSON.stringify([search, filter, categoryFilter, sortMode, locationFilter ?? "ALL", coldOnly, usedUpOnly]);
+  const [page, setPage] = useState({ key: queryKey, count: PAGE_SIZE });
   const hasActiveFilters = Boolean(search.trim()) || filter !== "ALL" || categoryFilter !== "ALL" || Boolean(locationFilter && locationFilter !== "ALL") || coldOnly || usedUpOnly;
   const clearFilters = () => {
     setSearch("");
@@ -166,8 +167,8 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
   // 一键筛出该放冰箱的物品;数量来自后台规则引擎写入的 storage。
   const coldCount = items.filter((item) => item.storage === "COLD" || item.storage === "COLD_AFTER_OPEN").length;
   // 已用完(0 件)的物品也要有入口:它们不在物品页、搜索、回收站里,于是空间删不掉、补货也无从下手。
-  const usedUpChip = usedUpItems.length > 0 ? <Chip active={usedUpOnly} onClick={() => { setUsedUpOnly(!usedUpOnly); setColdOnly(false); }} ariaLabel={`已用完 ${usedUpItems.length} 件,只看已用完的物品`}>已用完 {usedUpItems.length}</Chip> : null;
-  const coldChip = coldCount > 0 ? <Chip active={coldOnly} onClick={() => { setColdOnly(!coldOnly); setUsedUpOnly(false); }} ariaLabel={`需冷藏 ${coldCount},只看需冷藏的物品`}>需冷藏 {coldCount}</Chip> : null;
+  const usedUpChip = (usedUpItems.length > 0 || usedUpOnly) ? <Chip active={usedUpOnly} onClick={() => { setUsedUpOnly(!usedUpOnly); setColdOnly(false); }} ariaLabel={`已用完 ${usedUpItems.length} 件,只看已用完的物品`}>已用完 {usedUpItems.length}</Chip> : null;
+  const coldChip = (coldCount > 0 || coldOnly) ? <Chip active={coldOnly} onClick={() => { setColdOnly(!coldOnly); setUsedUpOnly(false); }} ariaLabel={`需冷藏 ${coldCount},只看需冷藏的物品`}>需冷藏 {coldCount}</Chip> : null;
   const categoryButtons = categoryOptions.map((category) => {
     // 计数口径必须与「点下去真能看到几件」一致。
     // 原先算的是 itemsIgnoringCategory(不含「只看需冷藏」/「只看已用完」这两个快筛),
@@ -232,13 +233,13 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
           const hint = sortHint("expiry", shownItems);
           return hint ? <span className="hidden shrink-0 text-xs muted lg:inline">{hint}</span> : null;
         })()}
-        <button onClick={exportCsv} disabled={items.length === 0} className="btn-ghost flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 text-xs disabled:opacity-40" aria-label="导出当前筛选为 CSV" title="把当前筛选出的物品导出成 CSV(Excel 可直接打开)"><Download size={15} /><span className="desktop-only">导出</span></button>
+        <button onClick={exportCsv} disabled={shownItems.length === 0} className="btn-ghost flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 text-xs disabled:opacity-40" aria-label="导出当前筛选为 CSV" title="把当前筛选出的物品导出成 CSV(Excel 可直接打开)"><Download size={15} /><span className="desktop-only">导出</span></button>
         <div className="flex shrink-0 items-center gap-2 md:ml-auto">
           {readOnly
             ? null
             : selectMode
             ? <button onClick={exitSelectMode} className="btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs">完成</button>
-            : <button onClick={() => setSelectMode(true)} disabled={items.length === 0} className="btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-40"><CheckSquare size={15} />选择</button>}
+            : <button onClick={() => setSelectMode(true)} disabled={shownItems.length === 0} className="btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-40"><CheckSquare size={15} />选择</button>}
         </div>
       </Toolbar>
 
@@ -270,7 +271,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
       </details>}
       <div id="inventory-items" className="browse-layout scroll-mt-4">
         <nav className="browse-rail" aria-label="物品分类">
-          <div className="flex shrink-0 items-center gap-2 md:hidden">{typeChips}</div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 md:hidden">{typeChips}{coldChip}{usedUpChip}</div>
           <span className="h-5 w-px shrink-0 md:hidden" style={{ background: "var(--border)" }} />
           {categoryButtons}
         </nav>
@@ -312,7 +313,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
               ? <Panel><Empty icon={Package} title="还没有录入物品" text="从眼前的一件东西开始:名称和数量就够,其他信息之后补。" action={<button onClick={onCreate} className="btn-primary min-h-11 px-4 text-sm">录入第一件物品</button>} /></Panel>
               : coldOnly
                 ? <Panel><Empty icon={Search} title="没有需要冷藏的物品" text="录入饮料、乳制品或生鲜后会自动标注" action={<button onClick={() => setColdOnly(false)} className="btn-ghost min-h-11 px-4 text-sm">看全部物品</button>} /></Panel>
-                : <Panel><Empty icon={Search} title="没有找到物品" text="换个关键词或筛选条件试试" /></Panel>}
+                : <Panel><Empty icon={Search} title="没有找到物品" text="换个关键词或筛选条件试试" action={hasActiveFilters ? <button onClick={clearFilters} className="btn-ghost min-h-11 px-4 text-sm">清除筛选</button> : undefined} /></Panel>}
         </div>
       </div>
 
