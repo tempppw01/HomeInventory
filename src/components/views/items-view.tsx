@@ -89,6 +89,15 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
   const [page, setPage] = useState({ key: queryKey, count: PAGE_SIZE });
   const [coldOnly, setColdOnly] = useState(false);
   const [usedUpOnly, setUsedUpOnly] = useState(false);
+  const hasActiveFilters = Boolean(search.trim()) || filter !== "ALL" || categoryFilter !== "ALL" || Boolean(locationFilter && locationFilter !== "ALL") || coldOnly || usedUpOnly;
+  const clearFilters = () => {
+    setSearch("");
+    setFilter("ALL");
+    setCategoryFilter("ALL");
+    onChangeLocationFilter?.("ALL");
+    setColdOnly(false);
+    setUsedUpOnly(false);
+  };
   if (page.key !== queryKey) setPage({ key: queryKey, count: PAGE_SIZE });
   // 「只看需冷藏」叠加在类型/分类之上,不影响原有筛选状态。
   // 先按用户选的顺序排,再叠加「只看需冷藏」,最后交给分批渲染。
@@ -206,6 +215,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
         </label>
         <div className="hidden min-w-0 items-center gap-2 md:flex">{typeChips}{coldChip}{usedUpChip}</div>
         <span className="hidden shrink-0 text-xs tabular-nums muted md:inline">{shownItems.length} 件</span>
+        {hasActiveFilters && <button type="button" onClick={clearFilters} className="btn-ghost flex min-h-10 shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-bold" aria-label="清除全部物品筛选">清除筛选 <X size={14} /></button>}
 {locationFilter && locationFilter !== "ALL" && (
   <button
     type="button"

@@ -3,6 +3,13 @@
 本项目的重要变更都记录在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [v0.1.181] - 2026-12-20
+
+- 物品页增加清除筛选操作，一次清除搜索、类型、分类、空间、冷藏和已用完等组合条件。
+- 清除筛选按钮仅在存在筛选条件时出现，避免用户在复杂筛选后逐项寻找已选条件。
+- 筛选条件变化会重置渐进加载页数，避免切换条件后出现空白或错误的加载进度。
+- 保持真实物品总数、采购清单数量、照片墙、表格和到期轴视图逻辑不变。
+
 ## [v0.1.180] - 2026-12-20
 
 - 家庭任务列表增加分批加载，每次显示 20 项，任务较多时仍保留真实总数与接下来七天的统计。
@@ -6664,6 +6671,7 @@ if (expired.length) return `有 ${expired.length} 件已经过期,建议先处�
 [v0.0.9]: https://github.com/tempppw01/HomeInventory/compare/v0.0.8...v0.0.9
 [v0.0.8]: https://github.com/tempppw01/HomeInventory/compare/v0.0.7...v0.0.8
 [v0.0.7]: https://github.com/tempppw01/HomeInventory/releases/tag/v0.0.7
+
 
 
 
