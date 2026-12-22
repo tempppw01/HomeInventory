@@ -101,7 +101,15 @@ export const commonItemTemplates = [
 // The item detail page is a separate route, so coming back used to reset the
 // view, the search box and the filters. Remember them for the trip there.
 export const returnStateKey = "home-inventory-return-state";
-export type ReturnState = { view?: View; search?: string; typeFilter?: ItemQuickFilter; categoryFilter?: string };
+export type ReturnState = {
+  view?: View;
+  search?: string;
+  typeFilter?: ItemQuickFilter;
+  categoryFilter?: string;
+  locationFilter?: string;
+  stockFilter?: import("@/lib/item-visibility").StockFilter;
+  itemId?: string;
+};
 export function readReturnState(): ReturnState {
   if (typeof window === "undefined") return {};
   try {
@@ -291,7 +299,9 @@ export async function request<T>(url: string, options?: RequestInit, onResponse?
       onResponse?.(response);
       return result as T;
     } catch (error) {
-      if (attempt === 0 && retryable) continue;
+      // 校验、权限与版本冲突需要用户处理，原样再发只会多等一次。
+      const rejected = error instanceof Error && "status" in error && typeof error.status === "number" && error.status < 500;
+      if (attempt === 0 && retryable && !rejected) continue;
       const message = error instanceof Error ? error.message : "网络请求失败";
       // 断网 / 连不上 / 响应被截断:三种含义不同,交给纯函数翻译(见 src/lib/network-failure.ts)。
       // 只重写"网络层失败"这几种;服务端返回的错误原样抛出,别弄丢 fromServer / status / code。

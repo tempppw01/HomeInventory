@@ -7,6 +7,8 @@ import { itemSchema } from "@/lib/validation";
 import { apiError, requireWritableUser } from "@/lib/api";
 import { requireUser } from "@/lib/account-auth";
 import { createItemCode } from "@/lib/item-code";
+import { matchesSearch, searchTerms } from "@/lib/item-search";
+import { locationPathsById } from "@/lib/location-path";
 import { normalizeItemQuantity } from "@/lib/item-metrics";
 import { itemInsightFields } from "@/lib/item-insight";
 import { enqueueItemAnalysis } from "@/lib/ai-queue";
@@ -17,17 +19,33 @@ import { normalizeOpId, runOnce } from "@/lib/idempotency";
 export async function GET(request: NextRequest) {
   try {
     await requireUser();
-    const search = request.nextUrl.searchParams.get("q")?.trim();
+    const terms = searchTerms(request.nextUrl.searchParams.get("q") ?? "");
+    // 先用最长的一个词缩小查询范围，避免把任意长度的搜索拆成大量 SQL 条件。
+    // 子空间也能命中上级名称。其余词由列表共用的匹配函数逐一核对。
+    const search = terms.reduce((longest, term) => term.length > longest.length ? term : longest, "");
+    const paths = locationPathsById(search ? await prisma.location.findMany({
+      select: { id: true, name: true, parentId: true },
+    }) : []);
+    const locationIds = [...paths].filter(([, path]) => path.toLowerCase().includes(search)).map(([id]) => id);
     const deleted = request.nextUrl.searchParams.get("deleted") === "1";
     const exportData = request.nextUrl.searchParams.get("export") === "1";
     const includeDeleted = request.nextUrl.searchParams.get("includeDeleted") === "1";
-    const items = await prisma.item.findMany({
-      // 搜索字段与界面共用一份定义(lib/item-search):名称/编号/分类/备注/自动标签/空间名。
-      // 此前这里有备注却没有编号与空间名,而界面正好相反 —— 输入编号时下拉有建议、接口零结果。
-      where: { deletedAt: deleted ? { not: null } : includeDeleted ? undefined : null, ...(search ? { OR: [{ name: { contains: search } }, { itemCode: { contains: search } }, { barcode: { contains: search } }, { lotNumber: { contains: search } }, { serialNumber: { contains: search } }, { loanedTo: { contains: search } }, { category: { contains: search } }, { notes: { contains: search } }, { autoTags: { contains: search } }, { location: { name: { contains: search } } }] } : {}) },
+    const candidates = await prisma.item.findMany({
+      where: {
+        deletedAt: deleted ? { not: null } : includeDeleted ? undefined : null,
+        OR: search ? [
+          { name: { contains: search } }, { itemCode: { contains: search } }, { barcode: { contains: search } },
+          { lotNumber: { contains: search } }, { serialNumber: { contains: search } }, { loanedTo: { contains: search } },
+          { category: { contains: search } }, { notes: { contains: search } }, { autoTags: { contains: search } },
+          { location: { name: { contains: search } } }, { locationId: { in: locationIds } },
+        ] : undefined,
+      },
       include: { location: true },
       orderBy: { updatedAt: "desc" },
     });
+    const items = search
+      ? candidates.filter((item) => matchesSearch(item, terms, paths.get(item.locationId ?? "")))
+      : candidates;
     // 导出分支**一个字节都不动**:那是备份用的完整转储,格式就是契约
     if (exportData) return new NextResponse(JSON.stringify(items, null, 2), { headers: { "Content-Type": "application/json", "Content-Disposition": "attachment; filename=home-inventory-items.json" } });
     // 列表响应只需要位置的名字:界面读 item.location 的地方全都在读 .name,

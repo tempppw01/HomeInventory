@@ -89,15 +89,16 @@ type ConsumeTx = Prisma.TransactionClient;
  * 重算**不再自己算一遍**:直接调 consume-rate 里那唯一一份(refreshConsumeRate)。
  * 此前这里用 learnConsumeRate 的「总量 ÷ 距今跨度」,而按件消耗那条路用「条数 ÷ 30」——
  * 同一个字段两套分母,实测一次点击就能让「还能用几天」在两种量纲间跳几十倍。
- * @returns 要写进物品的 consumeRate;算不出来时返回 null(保持原值)
+ * @returns 新建的消耗流水 ID，供用户撤销这一次调整。没有消耗时返回 null。
  */
 export async function recordConsumeFromUpdate(
   tx: ConsumeTx,
   params: { itemId: string; itemName: string; userId: string | null; plan: ItemUpdatePlan },
-): Promise<number | null> {
+): Promise<string | null> {
   const { plan, itemId, itemName, userId } = params;
   if (!plan.consume) return null;
-  await tx.activityLog.create({
+  const activity = await tx.activityLog.create({
+    select: { id: true },
     data: {
       action: "CONSUME",
       itemId,
@@ -108,5 +109,6 @@ export async function recordConsumeFromUpdate(
       percentAfter: plan.consume.percentAfter,
     },
   });
-  return refreshConsumeRate(tx, itemId);
+  await refreshConsumeRate(tx, itemId);
+  return activity.id;
 }

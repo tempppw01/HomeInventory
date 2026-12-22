@@ -73,7 +73,7 @@ export function ConsumeScan({ item }: { item: ScanItem }) {
     <h1 className="mb-0 mt-2 text-3xl font-black">{item.name}</h1>
     <p className="mb-0 mt-2 text-sm muted">{item.category}{item.location ? ` · ${item.location.name}` : ""}</p>
     <div className="mx-auto mt-7 flex max-w-xs items-center justify-center gap-3 rounded-2xl p-4" style={{ background: "var(--surface-soft)" }}><Package size={20} style={{ color: "var(--primary)" }} /><span className="text-sm">扫码前 {item.quantity} {item.unit} · {consumed === 0 ? `仍是 ${remaining} ${item.unit}` : `扫码后 ${status === "success" ? `${remaining} ${item.unit}` : "—"}`}</span></div>
-    <div className="mt-7 flex items-center justify-center gap-2 text-sm font-bold" style={{ color: status === "success" ? "#16a34a" : status === "error" ? "#dc2626" : status === "notice" ? "#92400e" : "var(--primary)" }}>{status === "loading" ? <LoaderCircle size={18} className="animate-spin" /> : status === "success" ? <CheckCircle2 size={18} /> : status === "notice" ? <Info size={18} /> : <CircleAlert size={18} />}{message}</div>
+    <div role="status" className="mt-7 flex items-center justify-center gap-2 text-sm font-bold" style={{ color: status === "success" ? "var(--success)" : status === "error" ? "var(--danger-strong)" : status === "notice" ? "var(--warning-strong)" : "var(--primary-strong)" }}>{status === "loading" ? <LoaderCircle size={18} className="animate-spin" /> : status === "success" ? <CheckCircle2 size={18} /> : status === "notice" ? <Info size={18} /> : <CircleAlert size={18} />}{message}</div>
     <p className="mb-0 mt-6 text-xs leading-5 muted">{blocker ? "此页面无需登录。这类物品不按件消耗,扫这里只能看到这段说明。" : `此页面无需登录。请只扫描“消耗1${item.unit}”二维码；查看详情请扫描另一枚二维码。`}</p>
   </article></main>;
 }

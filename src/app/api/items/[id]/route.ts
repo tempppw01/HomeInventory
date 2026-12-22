@@ -50,9 +50,9 @@ export async function PATCH(request: NextRequest, { params }: Context) {
       }
       const plan = planItemUpdate(existing, parsed);
       const data = { ...plan.data };
-      const learnedRate = await recordConsumeFromUpdate(tx, { itemId: id, itemName: existing.name, userId: user.id, plan });
-      if (learnedRate !== null) data.consumeRate = learnedRate;
+      // 先做版本校验并更新物品。重算消耗速度也会写 updatedAt，放在前面会让本次保存与自己冲突。
       const updated = await tx.item.update({ where: { id, deletedAt: null, ...(expected ? { updatedAt: existing.updatedAt } : {}) }, data, include: { location: true } });
+      const consumeId = await recordConsumeFromUpdate(tx, { itemId: id, itemName: existing.name, userId: user.id, plan });
       await tx.activityLog.create({ data: { action: "UPDATE", itemId: updated.id, itemName: updated.name, userId: user.id, detail: auditReason ? auditReason + " · " + existing.quantity + " → " + updated.quantity + " " + updated.unit : "更新物品信息" } });
       // 结论变了就补一条 AI 分析记录:详情页据此显示「这份结论是什么时候算的」。
       if (parsed.aiSummary !== undefined || parsed.aiStorageAdvice !== undefined || parsed.aiUsageAdvice !== undefined || parsed.aiReplenishmentAdvice !== undefined) {
@@ -66,7 +66,8 @@ export async function PATCH(request: NextRequest, { params }: Context) {
           : (updated.quantity > 0 ? updated.quantity : 1);
         await tx.priceRecord.create({ data: { itemId: updated.id, itemName: updated.name, category: updated.category, unitPrice: updated.price, quantity, totalPrice: updated.price * quantity, purchasedAt: parsed.purchaseDate || new Date(), store: purchaseStore } });
       }
-      return updated;
+      const saved = consumeId ? await tx.item.findUniqueOrThrow({ where: { id }, include: { location: true } }) : updated;
+      return { saved, consumeId };
     }));
 
     // 事务里可能提前返回「已在回收站」这类错误,必须在继续之前处理掉 ——
@@ -76,13 +77,15 @@ export async function PATCH(request: NextRequest, { params }: Context) {
     // 换了图片就把旧文件删掉:此前只在**永久删除物品**时清理,于是「换一张图」会一直留孤儿 ——
     // 实测:同一个物品连换三次图,三张全留在磁盘上(磁盘只涨不降;自托管 NAS 会一直积)。
     // 放在事务提交之后:事务失败时不能把还在用的文件删了。
-    if (previousImageUrl && previousImageUrl !== item.imageUrl) {
+    if (previousImageUrl && previousImageUrl !== item.saved.imageUrl) {
       await deleteStoredImage(previousImageUrl);
     }
     // 放进事务里:此前是「先查后建」,并发请求会各建一条重复的采购建议(实测 6 并发 → 6 条),
     // 而且历史遗留的重复项会在下次触发时被顺手清掉(见 ensureRestockSuggestion)。
-    await prisma.$transaction((tx) => ensureRestockSuggestion(tx, item));
-    return NextResponse.json(item);
+    await prisma.$transaction((tx) => ensureRestockSuggestion(tx, item.saved));
+    const response = NextResponse.json(item.saved);
+    if (item.consumeId) response.headers.set("x-consume-id", item.consumeId);
+    return response;
   } catch (error) {
     return apiError(error);
   }

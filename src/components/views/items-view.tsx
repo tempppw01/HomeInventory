@@ -6,7 +6,8 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { categoryIconMap } from "@/components/shared";
 import type { Item, Location, ShoppingItem } from "@/types";
 import { stockLots } from "@/lib/stock-lots";
-import { SearchBox } from "@/components/search-box";
+import { RemainingControl, type SaveRemaining } from "@/components/remaining-control";
+import { needsColdStorage, type StockFilter } from "@/lib/item-visibility";
 import { BatchEditModal } from "@/components/batch-edit-modal";
 import { isLiquidConsumable } from "@/lib/item-metrics";
 import { itemAiHighlights } from "@/lib/item-ai";
@@ -14,11 +15,10 @@ import { aiConclusionStale } from "@/lib/item-staleness";
 import { ContextMenu, useContextMenu, ContextMenuItem } from "@/components/context-menu";
 import { isMedicineCategory, medicineCategoryLabel } from "@/lib/categories";
 import { Field } from "@/components/ui-kit";
-import { formatLocationPath, locationSegmentsById } from "@/lib/location-path";
 import { isSortMode, SORT_MODES, sortHint, sortItems, type SortMode } from "@/lib/item-sort";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Chip, Empty, ListRow, Panel, Screen, Toolbar } from "@/components/ui-kit";
-import { locationPath, ReadOnlyContext, ItemQuickFilter, expiryDateLabel, request, ExpiryWindowContext } from "../shared";
+import { ReadOnlyContext, ItemQuickFilter, expiryDateLabel, request, ExpiryWindowContext } from "../shared";
 import { Modal } from "./modals";
 import { localDateString, localDateOf } from "@/lib/local-date";
 import { isLowStock, isRestockPaused } from "@/lib/low-stock";
@@ -41,8 +41,19 @@ function TagBadge({ tone, children }: { tone: "warning" | "danger" | "muted"; ch
 // 一屏大约能看到 12-20 张卡片,60 是个「首屏够用、滚动不空窗」的量。
 const PAGE_SIZE = 60;
 
-export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, allItems, usedUpItems, itemsIgnoringCategory, locations, items, shopping, search, setSearch, filter, setFilter, categoryFilter, setCategoryFilter, onEdit, onOpenDetail, onImageUpload, onDuplicate, onConsume, onRemainingChange, onPauseRestock, onDelete, onQr, onAi, onPrint, onToast, onCopy, onToggleShopping, onFavoriteShopping, onAddShopping, onDeleteShopping, onBatchAi, onToastWithUndo, onCreate }: { onRefresh: () => Promise<unknown>; allItems: Item[]; usedUpItems: Item[]; itemsIgnoringCategory: Item[]; locations: Location[]; items: Item[]; shopping: ShoppingItem[]; search: string; setSearch: (s: string) => void; filter: ItemQuickFilter; setFilter: (f: ItemQuickFilter) => void; categoryFilter: string; setCategoryFilter: (f: string) => void; onEdit: (i: Item) => void; onOpenDetail: (i: Item) => void; onImageUpload: (i: Item, file?: File) => void; onDuplicate: (i: Item) => void; onConsume: (i: Item) => void; onRemainingChange: (item: Item, remainingPercent: number) => void;
-  onPauseRestock?: (item: Item, days: number | null) => void | Promise<unknown>; onDelete: (i: Item) => void; onQr: (i: Item) => void; onAi: (i: Item) => void; onPrint: (items: Item[]) => void; onToast: (message: string) => void; onCopy: (i: Item) => void; onToggleShopping: (item: ShoppingItem) => void; onFavoriteShopping: (item: ShoppingItem) => void; onAddShopping: () => void; onDeleteShopping: (id: string) => void; onBatchAi: () => void; onToastWithUndo: (message: string, undo: () => Promise<void>) => void; onCreate: () => void; locationFilter?: string; onChangeLocationFilter?: (id: string) => void }) {
+export function ItemsView({
+  stockFilter, setStockFilter, resetScope, paths, results, searchMatches, returnItemId, onReturned,
+  onRefresh, locationFilter, onChangeLocationFilter, allItems, usedUpItems, itemsIgnoringCategory, locations, items, shopping, search, setSearch, filter, setFilter, categoryFilter, setCategoryFilter, onEdit, onOpenDetail, onImageUpload, onDuplicate, onConsume, onRemainingChange, onPauseRestock, onDelete, onQr, onAi, onPrint, onToast, onCopy, onToggleShopping, onFavoriteShopping, onAddShopping, onDeleteShopping, onBatchAi, onToastWithUndo, onCreate }: {
+  stockFilter: StockFilter;
+  setStockFilter: (next: StockFilter) => void;
+  resetScope: (next?: StockFilter) => void;
+  paths: ReadonlyMap<string, string>;
+  results: Item[];
+  searchMatches: Item[];
+  returnItemId: string | null;
+  onReturned: (id: null) => void;
+  onRefresh: () => Promise<unknown>; allItems: Item[]; usedUpItems: Item[]; itemsIgnoringCategory: Item[]; locations: Location[]; items: Item[]; shopping: ShoppingItem[]; search: string; setSearch: (s: string) => void; filter: ItemQuickFilter; setFilter: (f: ItemQuickFilter) => void; categoryFilter: string; setCategoryFilter: (f: string) => void; onEdit: (i: Item) => void; onOpenDetail: (i: Item) => void; onImageUpload: (i: Item, file?: File) => void; onDuplicate: (i: Item) => void; onConsume: (i: Item) => void; onRemainingChange: SaveRemaining;
+  onPauseRestock?: (item: Item, days: number | null) => void | Promise<unknown>; onDelete: (i: Item) => void; onQr: (i: Item) => void; onAi: (i: Item) => void; onPrint: (items: Item[]) => void; onToast: (message: string) => void; onCopy: (i: Item) => void; onToggleShopping: (item: ShoppingItem) => void; onFavoriteShopping: (item: ShoppingItem) => void; onAddShopping: () => void; onDeleteShopping: (id: string) => void; onBatchAi: () => void; onToastWithUndo: (message: string, undo: () => Promise<void>) => void; onCreate: (name?: string) => void; locationFilter?: string; onChangeLocationFilter?: (id: string) => void }) {
   const askConfirm = useConfirm();
   const readOnly = useContext(ReadOnlyContext);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -50,7 +61,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
   const [selectMode, setSelectMode] = useState(false);
   const [bulkLocationOpen, setBulkLocationOpen] = useState(false);
   const [bulkLocationId, setBulkLocationId] = useState("");
-    const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const selectedItems = allItems.filter((item) => selected.has(item.id));
   const preview = selectedItems.slice(0, 4).map(i => i.name + " × " + i.quantity + i.unit).join("、") + (selectedItems.length > 4 ? " 等" : "");
   const unavailable = !selected.size || selected.size > 100 || selectedItems.length !== selected.size;
@@ -85,30 +96,30 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
     setSortMode(mode);
     try { localStorage.setItem("home-inventory-item-sort", mode); } catch { /* 隐私模式忽略 */ }
   };
-  const [coldOnly, setColdOnly] = useState(false);
-  const [usedUpOnly, setUsedUpOnly] = useState(false);
-  // 所有会改变结果集的条件都参与分页键，切换空间或快筛后从第一页开始。
-  const queryKey = JSON.stringify([search, filter, categoryFilter, sortMode, locationFilter ?? "ALL", coldOnly, usedUpOnly]);
-  const [page, setPage] = useState({ key: queryKey, count: PAGE_SIZE });
-  const hasActiveFilters = Boolean(search.trim()) || filter !== "ALL" || categoryFilter !== "ALL" || Boolean(locationFilter && locationFilter !== "ALL") || coldOnly || usedUpOnly;
+  const coldOnly = stockFilter === "cold";
+  const usedUpOnly = stockFilter === "usedUp";
+  const queryKey = JSON.stringify([search, filter, categoryFilter, sortMode, locationFilter ?? "ALL", stockFilter]);
+  const shownItems = sortItems(results, calendar ? "expiry" : sortMode);
+  const returnIndex = returnItemId ? shownItems.findIndex((item) => item.id === returnItemId) : -1;
+  const startCount = Math.max(PAGE_SIZE, Math.ceil((returnIndex + 1) / PAGE_SIZE) * PAGE_SIZE);
+  const [page, setPage] = useState({ key: queryKey, count: startCount });
+  const hasScope = filter !== "ALL" || categoryFilter !== "ALL" || Boolean(locationFilter && locationFilter !== "ALL") || stockFilter !== "live";
+  const hasActiveFilters = Boolean(search.trim()) || hasScope;
   const clearFilters = () => {
     setSearch("");
-    setFilter("ALL");
-    setCategoryFilter("ALL");
-    onChangeLocationFilter?.("ALL");
-    setColdOnly(false);
-    setUsedUpOnly(false);
+    resetScope();
   };
-  if (page.key !== queryKey) setPage({ key: queryKey, count: PAGE_SIZE });
-  // 「只看需冷藏」叠加在类型/分类之上,不影响原有筛选状态。
-  // 先按用户选的顺序排,再叠加「只看需冷藏」,最后交给分批渲染。
-  const sortedItems = sortItems(items, calendar ? "expiry" : sortMode);
-  const sortedUsedUpItems = sortItems(usedUpItems, calendar ? "expiry" : sortMode);
-  // 「已用完」是一份独立的列表:0 件的物品按设计不显示在物品页/搜索/回收站里(消耗到 0 件时提示条也这么说),
-  // 但总得有个地方能找到它们 —— 否则空间删不掉、东西也补不了货(v0.1.112 实测的那条死路)。
-  // 类型/分类/空间/搜索这几项筛选由上游用同一套条件算好,这里只切列表与「需冷藏」。
-  const baseItems = usedUpOnly ? sortedUsedUpItems : sortedItems;
-  const shownItems = coldOnly && !usedUpOnly ? baseItems.filter((item) => item.storage === "COLD" || item.storage === "COLD_AFTER_OPEN") : baseItems;
+  if (page.key !== queryKey || page.count < startCount) setPage({ key: queryKey, count: startCount });
+  useEffect(() => {
+    if (!returnItemId) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>(`[data-result-id="${CSS.escape(returnItemId)}"] button`);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "center", behavior: "instant" });
+      onReturned(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [returnItemId, onReturned]);
   const lots = stockLots(shownItems);
   const visibleCount = Math.min(page.count, Math.max(shownItems.length, PAGE_SIZE));
   const visibleItems = shownItems.slice(0, visibleCount);
@@ -138,8 +149,6 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
   // 带 UTF-8 BOM,否则 Excel 打开中文会乱码。
   const exportCsv = () => {
     // 导出写「厨房/吊柜」这样的完整路径,导入时才能还原层级。
-    const segments = locationSegmentsById(locations.map((row) => ({ id: row.id, name: row.name, parentId: row.parentId ?? null })));
-    const pathById = new Map([...segments.entries()].map(([id, list]) => [id, formatLocationPath(list)]));
     const header = ["名称", "数量", "单位", "分类", "类型", "存放位置", "剩余量(%)", "购入日期", "到期日期", "单价", "物品编号", "条码", "批号", "开封日", "开封后天数", "序列号", "保修截止", "借出给", "计划归还", "备注"];
     const escape = (value: unknown) => {
       const text = value === null || value === undefined ? "" : String(value);
@@ -147,7 +156,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
     };
     const rows = shownItems.map((item) => [
       item.name, item.quantity, item.unit, item.category, item.type === "CONSUMABLE" ? "消耗品" : "耐用品",
-      pathById.get(item.locationId ?? "") ?? "", item.remainingPercent, localDateOf(item.purchaseDate), localDateOf(item.expiryDate),
+      paths.get(item.locationId ?? "") ?? "", item.remainingPercent, localDateOf(item.purchaseDate), localDateOf(item.expiryDate),
       item.price ?? "", item.itemCode ?? "", item.barcode ?? "", item.lotNumber ?? "", item.openedOn ?? "", item.openDays ?? "", item.serialNumber ?? "", item.warrantyUntil ?? "", item.loanedTo ?? "", item.returnOn ?? "", item.notes ?? "",
     ]);
     const csv = [header, ...rows].map((row) => row.map(escape).join(",")).join("\r\n");
@@ -165,20 +174,16 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
   // 类型筛选:桌面在工具行,移动端并入分类轨道,让「搜索 / 类型 / 分类」只占两行。
   const typeChips = TYPE_FILTERS.map(([id, label]) => <Chip key={id} active={filter === id} onClick={() => setFilter(id)}>{label}</Chip>);
   // 一键筛出该放冰箱的物品;数量来自后台规则引擎写入的 storage。
-  const coldCount = items.filter((item) => item.storage === "COLD" || item.storage === "COLD_AFTER_OPEN").length;
+  const coldCount = items.filter(needsColdStorage).length;
   // 已用完(0 件)的物品也要有入口:它们不在物品页、搜索、回收站里,于是空间删不掉、补货也无从下手。
-  const usedUpChip = (usedUpItems.length > 0 || usedUpOnly) ? <Chip active={usedUpOnly} onClick={() => { setUsedUpOnly(!usedUpOnly); setColdOnly(false); }} ariaLabel={`已用完 ${usedUpItems.length} 件,只看已用完的物品`}>已用完 {usedUpItems.length}</Chip> : null;
-  const coldChip = (coldCount > 0 || coldOnly) ? <Chip active={coldOnly} onClick={() => { setColdOnly(!coldOnly); setUsedUpOnly(false); }} ariaLabel={`需冷藏 ${coldCount},只看需冷藏的物品`}>需冷藏 {coldCount}</Chip> : null;
+  const usedUpChip = (usedUpItems.length > 0 || usedUpOnly) ? <Chip active={usedUpOnly} onClick={() => setStockFilter(usedUpOnly ? "live" : "usedUp")} ariaLabel={`已用完 ${usedUpItems.length} 件,只看已用完的物品`}>已用完 {usedUpItems.length}</Chip> : null;
+  const coldChip = (coldCount > 0 || coldOnly) ? <Chip active={coldOnly} onClick={() => setStockFilter(coldOnly ? "live" : "cold")} ariaLabel={`需冷藏 ${coldCount},只看需冷藏的物品`}>需冷藏 {coldCount}</Chip> : null;
+  // 快筛也要应用到分类计数。保留已选的零结果分类，方便用户查出是哪一项限制了搜索。
+  if (!categoryOptions.includes(categoryFilter)) categoryOptions.push(categoryFilter);
+  const basis = coldOnly ? itemsIgnoringCategory.filter(needsColdStorage) : itemsIgnoringCategory;
   const categoryButtons = categoryOptions.map((category) => {
-    // 计数口径必须与「点下去真能看到几件」一致。
-    // 原先算的是 itemsIgnoringCategory(不含「只看需冷藏」/「只看已用完」这两个快筛),
-    // 于是激活「需冷藏 3」后,侧栏还写着「全部分类 9 / 饮品 4」,点进去却只有 3 件 / 2 件
-    // (2026-11-29 家庭库实测)。chip 集合保持不动(否则当前选中项可能整个消失),只修数字。
-    const basis = coldOnly && !usedUpOnly
-      ? itemsIgnoringCategory.filter((item) => item.storage === "COLD" || item.storage === "COLD_AFTER_OPEN")
-      : itemsIgnoringCategory;
     const count = category === "ALL" ? basis.length : category === "MEDICINE" ? basis.filter((item) => isMedicineCategory(item.category)).length : basis.filter((item) => item.category === category).length;
-    return <button key={category} type="button" className="browse-rail-item" data-active={categoryFilter === category} onClick={() => setCategoryFilter(category)}><span>{category === "ALL" ? "全部分类" : category === "MEDICINE" ? "医药(按用途)" : isMedicineCategory(category) ? medicineCategoryLabel(category) : category}</span><span className="browse-rail-count">{count}</span></button>;
+    return <button key={category} type="button" className="browse-rail-item" aria-pressed={categoryFilter === category} data-active={categoryFilter === category} onClick={() => setCategoryFilter(category)}><span>{category === "ALL" ? "全部分类" : category === "MEDICINE" ? "医药(按用途)" : isMedicineCategory(category) ? medicineCategoryLabel(category) : category}</span><span className="browse-rail-count">{count}</span></button>;
   });
   return <>
     <Screen
@@ -186,25 +191,21 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
       description="知道家里有什么,也记得还要买什么。"
       actions={<><ViewPicker view={view} select={selectView} />{!readOnly && <button onClick={onBatchAi} className="btn-ghost flex items-center gap-1.5 text-xs" aria-label="AI 批量识别物品" title="上传多张照片或小票,AI 生成草稿后批量入库"><Sparkles size={15} /><span className="desktop-only">批量识别</span></button>}{!readOnly && <button onClick={onAddShopping} className="btn-ghost flex items-center gap-1.5 text-xs" aria-label="添加采购项"><ShoppingBasket size={15} /><span className="desktop-only">添加采购项</span></button>}</>}
     >
-      <Toolbar>
-        {/* 窄屏下让搜索框独占一行:此前它和「空间 / 排序 / 导出」挤在一行,
-            在 390px 上被压到只剩「搜」一个字,连占位提示都看不见。Toolbar 本身是 flex-wrap,
-            所以这里给满宽就会自然换行。 */}
-        <div className="min-w-0 w-full md:hidden"><SearchBox items={allItems} value={search} onChange={setSearch} onSelect={(item) => setSearch(item.name)} placeholder="搜索名称或物品编号..." /></div>
-        <label className="flex shrink-0 items-center gap-1 text-xs font-bold muted">
+      <Toolbar className="inventory-toolbar">
+        <label className="flex min-w-24 max-w-full items-center gap-1 text-xs font-bold muted max-md:flex-1">
   <span className="sr-only">空间</span>
   <select
     aria-label="按空间筛选物品"
     value={locationFilter ?? "ALL"}
     onChange={(event) => onChangeLocationFilter?.(event.target.value)}
-    className="input w-auto py-1.5 text-xs"
+    className="input min-w-0 max-w-32 truncate py-1.5 text-xs md:max-w-44"
   >
     <option value="ALL">全部空间</option>
-    {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+    {locations.map((location) => <option key={location.id} value={location.id}>{paths.get(location.id) ?? location.name}</option>)}
   </select>
 </label>
 <label className="flex shrink-0 items-center gap-1 text-xs font-bold muted">
-          排序
+          <span className="max-md:sr-only">排序</span>
           <select
             aria-label="物品排序方式"
             disabled={calendar} value={calendar ? "expiry" : sortMode}
@@ -216,16 +217,16 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
         </label>
         <div className="hidden min-w-0 items-center gap-2 md:flex">{typeChips}{coldChip}{usedUpChip}</div>
         <span className="hidden shrink-0 text-xs tabular-nums muted md:inline">{shownItems.length} 件</span>
-        {hasActiveFilters && <button type="button" onClick={clearFilters} className="btn-ghost flex min-h-10 shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-bold" aria-label="清除全部物品筛选">清除筛选 <X size={14} /></button>}
+        {hasActiveFilters && <button type="button" onClick={clearFilters} className={`btn-ghost flex min-h-10 shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-bold max-md:order-last ${hasScope ? "" : "max-md:hidden"}`} aria-label="清除全部物品筛选"><span aria-hidden="true">清除筛选</span><X size={14} /></button>}
 {locationFilter && locationFilter !== "ALL" && (
   <button
     type="button"
     onClick={() => onChangeLocationFilter?.("ALL")}
-    className="flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold"
+    className="flex min-h-11 min-w-0 max-w-full items-center gap-1 rounded-full max-md:order-last px-2.5 py-1 text-xs font-bold"
     style={{ background: "var(--primary-soft)", color: "var(--primary)" }}
-    aria-label={`清除空间筛选:${locations.find((location) => location.id === locationFilter)?.name ?? ""}`}
+    aria-label={`空间:${paths.get(locationFilter) ?? "未知"}，清除空间筛选`}
   >
-    空间:{locations.find((location) => location.id === locationFilter)?.name ?? "未知"}
+    <span className="truncate">空间:{paths.get(locationFilter) ?? "未知"}</span>
     <X size={12} />
   </button>
 )}
@@ -239,12 +240,12 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
             ? null
             : selectMode
             ? <button onClick={exitSelectMode} className="btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs">完成</button>
-            : <button onClick={() => setSelectMode(true)} disabled={shownItems.length === 0} className="btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-40"><CheckSquare size={15} />选择</button>}
+            : <button onClick={() => setSelectMode(true)} disabled={shownItems.length === 0} className="btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-40"><CheckSquare size={15} /><span className="max-[374px]:sr-only">选择</span></button>}
         </div>
       </Toolbar>
 
       <nav className="inventory-sections" aria-label="库存与采购导航">
-        <a href="#inventory-items" className="inventory-section-tab" aria-current="page"><Package size={16} /><span>家中物品</span><strong>{shownItems.length}</strong></a>
+        <a href="#inventory-items" className="inventory-section-tab" aria-current="page"><Package size={16} /><span>家中物品</span><strong aria-live="polite" aria-atomic="true" aria-label={`匹配物品 ${shownItems.length} 件`}>{shownItems.length}</strong></a>
         <a href="#shopping-list" className="inventory-section-tab"><ShoppingBasket size={16} /><span>待采购</span><strong>{pendingShopping.length}</strong></a>
       </nav>
 
@@ -282,7 +283,7 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
                 <thead><tr>{columns.map(({ label, mode }) => <th key={label} scope="col" aria-sort={mode && sortMode === mode ? mode === "quantity" ? "descending" : "ascending" : undefined}>
                   {mode ? <button type="button" onClick={() => changeSort(mode)}>{label}{mode === "quantity" ? <ArrowDown size={13}/> : <ArrowUp size={13}/>}</button> : label}
                 </th>)}</tr></thead>
-                <tbody>{visibleItems.map(row => <tr key={row.id}>
+                <tbody>{visibleItems.map(row => <tr key={row.id} data-result-id={row.id}>
                   <td>{selectMode && <input className="mr-2" type="checkbox" aria-label={"选择" + row.name} checked={selected.has(row.id)} onChange={() => toggle(row.id)}/>}
                     <button className="min-h-11 font-bold hover:underline" onClick={() => onOpenDetail(row)}>{row.name}</button></td>
                   <td>{row.location?.name || "未设置"}</td><td>{row.quantity} {row.unit}</td>
@@ -293,14 +294,14 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
                 {visibleItems.map((item, i) => {
                   const month = localDateOf(item.expiryDate)?.slice(0, 7);
                   const first = !i || month !== localDateOf(visibleItems[i - 1].expiryDate)?.slice(0, 7);
-                  return <div className="min-w-0" key={item.id}>
+                  return <div className="min-w-0" key={item.id} data-result-id={item.id}>
                     {calendar && first && <h3>{month ? month.replace("-", " 年 ") + " 月" : "未设置到期日"}</h3>}
                     <CatalogEntry item={item} calendar={calendar} selecting={selectMode} selected={selected.has(item.id)}
                       onOpen={() => selectMode ? toggle(item.id) : onOpenDetail(item)} />
                   </div>;
                 })}
               </div>}
-              {view === "cards" && visibleItems.map((item, index) => <motion.div className="h-full min-w-0" key={item.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.05, 0.2) }}><ItemCard item={item} selected={selected.has(item.id)} showSelect={selectMode} onSelect={() => toggle(item.id)} onEdit={() => onEdit(item)} onOpenDetail={() => onOpenDetail(item)} onImageUpload={(file) => onImageUpload(item, file)} onDuplicate={() => void onDuplicate(item)} onConsume={() => onConsume(item)} onRemainingChange={(remainingPercent) => onRemainingChange(item, remainingPercent)} onPauseRestock={onPauseRestock} onDelete={() => onDelete(item)} onQr={() => onQr(item)} onAi={() => onAi(item)} onCopy={() => onCopy(item)} /></motion.div>)}
+              {view === "cards" && visibleItems.map((item, index) => <motion.div className="h-full min-w-0" data-result-id={item.id} key={item.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.05, 0.2) }}><ItemCard item={item} selected={selected.has(item.id)} showSelect={selectMode} onSelect={() => toggle(item.id)} onEdit={() => onEdit(item)} onOpenDetail={() => onOpenDetail(item)} onImageUpload={(file) => onImageUpload(item, file)} onDuplicate={() => void onDuplicate(item)} onConsume={() => onConsume(item)} onRemainingChange={onRemainingChange} onPauseRestock={onPauseRestock} onDelete={() => onDelete(item)} onQr={() => onQr(item)} onAi={() => onAi(item)} onCopy={() => onCopy(item)} /></motion.div>)}
               {visibleItems.length < shownItems.length && (
                 <div className="col-span-full flex justify-center py-4">
                   <button ref={(node) => { loadMoreRef.current = node; }} type="button" onClick={loadMore} className="btn-ghost min-h-11 px-4 text-xs">
@@ -309,11 +310,15 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
                 </div>
               )}
             </div>
-            : allItems.length === 0
-              ? <Panel><Empty icon={Package} title="还没有录入物品" text="从眼前的一件东西开始:名称和数量就够,其他信息之后补。" action={<button onClick={onCreate} className="btn-primary min-h-11 px-4 text-sm">录入第一件物品</button>} /></Panel>
-              : coldOnly
-                ? <Panel><Empty icon={Search} title="没有需要冷藏的物品" text="录入饮料、乳制品或生鲜后会自动标注" action={<button onClick={() => setColdOnly(false)} className="btn-ghost min-h-11 px-4 text-sm">看全部物品</button>} /></Panel>
-                : <Panel><Empty icon={Search} title="没有找到物品" text="换个关键词或筛选条件试试" action={hasActiveFilters ? <button onClick={clearFilters} className="btn-ghost min-h-11 px-4 text-sm">清除筛选</button> : undefined} /></Panel>}
+            : <Panel>
+                {allItems.length === 0 && !search.trim()
+                  ? <Empty icon={Package} title="还没有录入物品" text="先填名称和数量，其他信息可以之后再补。" action={!readOnly && <button onClick={() => onCreate()} className="btn-primary min-h-11 px-4 text-sm">录入第一件物品</button>} />
+                  : <InventoryEmpty
+                      search={search.trim()} matches={searchMatches} liveCount={items.length} usedUpCount={usedUpItems.length}
+                      stockFilter={stockFilter} changeStock={setStockFilter} resetScope={resetScope}
+                      onClear={hasActiveFilters ? clearFilters : undefined} onCreate={readOnly ? undefined : onCreate}
+                    />}
+              </Panel>}
         </div>
       </div>
 
@@ -334,12 +339,43 @@ export function ItemsView({ onRefresh, locationFilter, onChangeLocationFilter, a
         </div>
       </details>
     </Screen>
-    {bulkLocationOpen && <Modal title="批量移动位置" subtitle={`已选 ${selected.size} 件物品,包括 ${preview}。`} onClose={() => setBulkLocationOpen(false)}><div className="space-y-4"><Field label="新的存放位置"><select autoFocus className="input" value={bulkLocationId} onChange={(e) => setBulkLocationId(e.target.value)}>{[{ id: "", name: "未设置 / 清空位置" }, ...locations.map(l => ({id:l.id, name:locationPath(l, locations)}))].map((location) => <option key={location.id || "empty"} value={location.id}>{location.name}</option>)}</select></Field><p className="m-0 text-xs muted">确认后会更新全部已选物品的存放位置。</p><div className="flex gap-3 pt-2"><button type="button" onClick={() => setBulkLocationOpen(false)} className="btn-ghost flex-1">取消</button><button type="button" onClick={() => void bulk({ locationId: bulkLocationId || null }, "批量移动位置已完成")} className="btn-primary flex-1">确认移动</button></div></div></Modal>}
+    {bulkLocationOpen && <Modal title="批量移动位置" subtitle={`已选 ${selected.size} 件物品,包括 ${preview}。`} onClose={() => setBulkLocationOpen(false)}><div className="space-y-4"><Field label="新的存放位置"><select autoFocus className="input" value={bulkLocationId} onChange={(e) => setBulkLocationId(e.target.value)}>{[{ id: "", name: "未设置 / 清空位置" }, ...locations.map(l => ({id:l.id, name:paths.get(l.id) ?? l.name}))].map((location) => <option key={location.id || "empty"} value={location.id}>{location.name}</option>)}</select></Field><p className="m-0 text-xs muted">确认后会更新全部已选物品的存放位置。</p><div className="flex gap-3 pt-2"><button type="button" onClick={() => setBulkLocationOpen(false)} className="btn-ghost flex-1">取消</button><button type="button" onClick={() => void bulk({ locationId: bulkLocationId || null }, "批量移动位置已完成")} className="btn-primary flex-1">确认移动</button></div></div></Modal>}
     {bulkEditOpen && <BatchEditModal selectedCount={selected.size} preview={preview} initialLocationId={selectedItems[0]?.locationId ?? ""} locations={locations} onClose={() => setBulkEditOpen(false)} onApply={(updates) => { void bulk(updates, "批量编辑已完成"); }} />}
   </>;
 }
 
-export function ItemCard({ item, onEdit, onOpenDetail, onImageUpload, onDuplicate, onConsume, onRemainingChange, onPauseRestock, onDelete, onQr, onAi, onCopy, onSelect, selected = false, showSelect = false, compact = false }: { item: Item; onEdit: () => void; onOpenDetail?: () => void; onImageUpload?: (file: File) => void; onDuplicate?: () => void; onConsume: () => void; onRemainingChange?: (remainingPercent: number) => void;
+function InventoryEmpty({ search, matches, liveCount, usedUpCount, stockFilter, changeStock, resetScope, onClear, onCreate }: {
+  search: string;
+  matches: Item[];
+  liveCount: number;
+  usedUpCount: number;
+  stockFilter: StockFilter;
+  changeStock: (filter: StockFilter) => void;
+  resetScope: (filter: StockFilter) => void;
+  onClear?: () => void;
+  onCreate?: (name: string) => void;
+}) {
+  const live = matches.filter((item) => item.quantity > 0).length;
+  const canAdd = !matches.length && onCreate && search && search.length <= 80;
+  const alternate = stockFilter !== "live" && liveCount
+    ? { label: `查看在用物品（${liveCount}）`, run: () => changeStock("live") }
+    : stockFilter !== "usedUp" && usedUpCount
+      ? { label: `查看已用完（${usedUpCount}）`, run: () => changeStock("usedUp") }
+      : matches.length
+        ? { label: live ? `查看全屋在用物品（${live}）` : `查看全屋已用完（${matches.length}）`, run: () => resetScope(live ? "live" : "usedUp") }
+        : null;
+  return <Empty icon={Search}
+    title={search ? "没有找到物品" : stockFilter === "cold" ? "没有需要冷藏的物品" : "没有符合条件的物品"}
+    text={alternate ? (search ? "其他范围里有匹配项，可以保留关键词继续查找。" : "可以切换库存范围，或清除筛选。") : "换个关键词或筛选条件试试"}
+    action={<div className="flex flex-wrap justify-center gap-2">
+      {alternate && <button onClick={alternate.run} className="btn-primary min-h-11 px-4 text-sm">{alternate.label}</button>}
+      {canAdd && <button onClick={() => onCreate(search)} className="btn-primary min-h-11 max-w-full px-4 text-sm [overflow-wrap:anywhere]">录入「{search}」</button>}
+      {onClear && <button onClick={onClear} className="btn-ghost min-h-11 px-4 text-sm">清除筛选</button>}
+    </div>}
+  />;
+}
+
+export function ItemCard({ item, onEdit, onOpenDetail, onImageUpload, onDuplicate, onConsume, onRemainingChange, onPauseRestock, onDelete, onQr, onAi, onCopy, onSelect, selected = false, showSelect = false, compact = false }: { item: Item; onEdit: () => void; onOpenDetail?: () => void; onImageUpload?: (file: File) => void; onDuplicate?: () => void; onConsume: () => void; onRemainingChange?: SaveRemaining;
   onPauseRestock?: (item: Item, days: number | null) => void | Promise<unknown>; onDelete?: () => void; onQr: () => void; onAi: () => void; onCopy?: () => void; onSelect?: () => void; selected?: boolean; showSelect?: boolean; compact?: boolean }) {
   const low = isLowStock(item);
   const CategoryIcon = isMedicineCategory(item.category) ? Pill : (categoryIconMap[item.category] || Package);
@@ -348,8 +384,8 @@ export function ItemCard({ item, onEdit, onOpenDetail, onImageUpload, onDuplicat
   // 物品改过、但结论还是旧的:列表上给个明确提示,免得用户以为 AI 已经看过最新信息。
   const aiStale = ai.hasHighlights && aiConclusionStale({ updatedAt: item.updatedAt, aiAnalyzedAt: item.aiAnalyzedAt });
   const isMedicine = isMedicineCategory(item.category);
-  const showRemaining = !compact && isLiquidConsumable(item) && onRemainingChange;
-  // 「用掉一个」只对按个数消耗的消耗品有意义:液体交给右侧滑块。
+  const showRemaining = !compact && item.quantity > 0 && isLiquidConsumable(item) && onRemainingChange;
+  // 「用掉一个」只对按个数消耗的消耗品有意义:液体交给卡片底部的余量控件。
   // 库存 0 就不要这颗按钮:app-provider 里对 0 库存是静默 return(点了毫无反应),
   // 而「已用完」列表里全是 0 库存的物品 —— 实测每件都挂着「用掉 1 X」,点了什么都不发生。
   const canConsumeOne = !compact && !readOnly && item.type === "CONSUMABLE" && !isLiquidConsumable(item) && item.quantity > 0 && Boolean(onConsume);
@@ -379,8 +415,8 @@ export function ItemCard({ item, onEdit, onOpenDetail, onImageUpload, onDuplicat
             {ai.hasHighlights && <Sparkles size={12} className="shrink-0" style={{ color: "var(--primary)" }} aria-label="有 AI 信息" />}{/* 「建议重新分析」移到下面那行状态标签里 —— 它挤在这里会把物品名压到 50px 左右(实测「可口可乐罐装」被截成「可口...」) */}
             <span className="shrink-0 text-sm font-black tabular-nums">{item.quantity}<span className="ml-0.5 text-xs font-normal muted">{item.unit}</span></span>
           </div>
-          <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs muted">
-            <span className="min-w-0 flex-1 truncate">{[item.location?.name || "未设置位置", item.category.replace(/^医药·/, ""), item.type === "CONSUMABLE" ? "消耗品" : "耐用品"].join(" · ")}</span>
+          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs muted">
+            <span className="min-w-0 flex-auto basis-16 truncate">{[item.location?.name || "未设置位置", item.category.replace(/^医药·/, ""), item.type === "CONSUMABLE" ? "消耗品" : "耐用品"].join(" · ")}</span>
             {expired || expiring ? <TagBadge tone={expired ? "danger" : "warning"}>{expiryDateLabel(item)}</TagBadge> : null}
             {low && <TagBadge tone="warning">需补货</TagBadge>}
             {item.storage === "COLD" && <TagBadge tone="muted">需冷藏</TagBadge>}
@@ -400,54 +436,13 @@ export function ItemCard({ item, onEdit, onOpenDetail, onImageUpload, onDuplicat
           </div>
           {canConsumeOne && <button type="button" onClick={onConsume} className="tap-target mt-2 inline-flex min-h-10 shrink-0 items-center justify-center gap-1 rounded-full px-2 text-xs font-bold transition-colors md:px-2.5" style={{ background: "var(--primary-soft)", color: "var(--primary-strong)" }} title={`消耗 1 ${item.unit}`} aria-label={`用掉 1 ${item.unit}`}><Minus size={13} /><span className="hidden md:inline">用掉 1 {item.unit}</span></button>}
         </div>
-        {showRemaining && <RemainingLevel value={item.remainingPercent} onChange={onRemainingChange} />}
       </div>
+      {showRemaining && <RemainingControl item={item} onSave={readOnly || showSelect ? undefined : onRemainingChange} />}
       {!readOnly && showSelect && onSelect && <button onClick={onSelect} className={`icon-action absolute left-1 top-1 z-10 backdrop-blur-sm ${selected ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100"}`} style={{ background: selected ? "var(--primary)" : "color-mix(in srgb, var(--surface-solid) 88%, transparent)", color: selected ? "var(--on-primary)" : "var(--muted)" }} aria-label={selected ? "取消选择" : "选择物品"} title={selected ? "取消选择" : "选择物品"}>{selected ? <X size={15} /> : <CheckSquare size={15} />}</button>}
       <button type="button" onClick={(event) => context.onContextMenu(event)} className="icon-action absolute right-1 top-1" aria-haspopup="menu" aria-label="更多操作" title="更多操作"><MoreHorizontal size={16} /></button>
     </Panel>
   </div><ContextMenu menu={context.menu} items={contextItems} onClose={context.close} /></>;
 }
-
-export function RemainingLevel({ value, onChange }: { value: number; onChange: (remainingPercent: number) => void }) {
-  const normalized = Math.min(100, Math.max(0, Math.round(value)));
-  const [drag, setDrag] = useState<{ startY: number; startValue: number } | null>(null);
-  const [draftLevel, setDraftLevel] = useState<number | null>(null);
-  const level = draftLevel ?? normalized;
-  const clamp = (next: number) => Math.min(100, Math.max(0, next));
-  const valueAt = (clientY: number, rect: DOMRect) => clamp(drag ? drag.startValue + ((drag.startY - clientY) / rect.height) * 100 : normalized);
-  // 直接操纵(apple-design §2):按下瞬间不改数值,记住抓取偏移后与指针 1:1 跟随;
-  // 松手才量化到 5% 并提交,拖动过程不做台阶式跳动。
-  const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setDrag({ startY: event.clientY, startValue: normalized });
-  };
-  const moveDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-    setDraftLevel(Math.round(valueAt(event.clientY, event.currentTarget.getBoundingClientRect())));
-  };
-  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag) return;
-    const next = valueAt(event.clientY, event.currentTarget.getBoundingClientRect());
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    setDrag(null);
-    setDraftLevel(null);
-    onChange(Math.round(next / 5) * 5);
-  };
-  const color = level <= 20 ? "var(--danger)" : level <= 45 ? "var(--warning)" : "var(--primary)";
-  // 这里原来挂了一个 onClick={stopPropagation}:当年外层卡片自己是可点的,现在卡片里可点的只有同级的按钮,
-  // 祖先没有点击处理,所以它什么也拦不到 —— 去掉,免得下一个人以为这里需要它。
-  return <div className="flex shrink-0 flex-col items-center">
-    <div role="slider" tabIndex={0} aria-label={`${level}% 剩余量,上下拖动调整`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={level} title="上下拖动调整剩余量" className="relative h-[70px] w-10 touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={() => { setDrag(null); setDraftLevel(null); }} onKeyDown={(event) => { if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return; event.preventDefault(); event.stopPropagation(); const next = event.key === "Home" ? 0 : event.key === "End" ? 100 : normalized + (event.key === "ArrowUp" ? 5 : -5); onChange(clamp(Math.round(next / 5) * 5)); }}>
-      <div className="absolute left-1/2 top-0 h-3 w-4 -translate-x-1/2 rounded-t-md border border-b-0" style={{ borderColor: "var(--muted)" }} />
-      <div className="absolute inset-x-0 bottom-0 top-2 overflow-hidden rounded-[11px] border-2" style={{ borderColor: "var(--muted)", background: "var(--surface-soft)" }}>
-        <div className="absolute inset-x-0 bottom-0 h-full origin-bottom transition-transform duration-100" style={{ transform: `scaleY(${level / 100})`, transitionTimingFunction: "var(--ease-out)", background: `linear-gradient(180deg, color-mix(in srgb, ${color} 68%, white), ${color})` }}><span className="absolute left-1 top-1 h-5 w-1 rounded-full bg-white/45" /></div>
-      </div>
-    </div>
-    <span className="mt-1 text-xs font-black" style={{ color }}>{level}%</span>
-  </div>;
-}
-
 
 /**
  * 采购项的一行。

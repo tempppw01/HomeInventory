@@ -4,7 +4,6 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { Bell, Bot, Info, Monitor, Moon, PanelLeftClose, Plus, RefreshCw, SlidersHorizontal, Sun, Trash2 } from "lucide-react";
 import { PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
-import type { Item } from "@/types";
 
 import { LoadingView, PageShell } from "@/components/ui-kit";
 import { Brand, assistantPositionStorageKey, mobileNavItems, navItems, type AssistantPosition } from "@/components/shared";
@@ -41,7 +40,7 @@ import { OfflineBanner } from "@/components/offline-banner";
  */
 export function AppChrome({ children }: { children?: React.ReactNode }) {
   const app = useApp();
-  const [entry, setEntry] = useState<{key: number; defaults?: Partial<import("../shared").ItemDraft>}>({key: 0});
+  const [entry, setEntry] = useState<{key: number; initialName?: string; defaults?: Partial<import("../shared").ItemDraft>}>({key: 0});
   const {
     data, loading, setLoading, refresh, loadError, view, openView, beginNavigation, search, setSearch, locationFilter, changeLocationFilter,
     typeFilter, categoryFilter, changeTypeFilter, changeCategoryFilter, filteredItems, usedUpItems, itemsIgnoringCategory, offline, lastSyncedAt, pending, pendingError,
@@ -54,6 +53,17 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
     updateRemaining, removeItem, mergeItems, pauseRestock, addRestockSuggestion, addItem, addShoppingItem, toggleShopping, toggleFavoriteShopping,
     toggleTask, deleteTask,
   } = app;
+
+  const searchNavigation = useRef(false);
+  useEffect(() => { searchNavigation.current = false; }, [view]);
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    if (view !== "items" && value.trim() && !searchNavigation.current) {
+      searchNavigation.current = true;
+      app.resetItemScope();
+      openView("items");
+    }
+  };
 
   // 详情页的「问 AI 关于这件」会带着 ?ask= 跳回来:这里接住、预填,再把参数从地址栏清掉。
   useEffect(() => {
@@ -84,6 +94,7 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
     };
     document.addEventListener("focusin", onFocusIn);
     // 全局观察器会非常频繁地触发,用 rAF 去抖:每帧最多判断一次,避免拖慢渲染。
+    let hadDialog = Boolean(document.querySelector('[role="dialog"]'));
     let scheduled = false;
     const observer = new MutationObserver(() => {
       if (scheduled) return;
@@ -91,9 +102,12 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
       requestAnimationFrame(() => {
         scheduled = false;
         const hasDialog = Boolean(document.querySelector('[role="dialog"]'));
-        if (hasDialog) return;
+        // 普通列表更新（例如收起搜索建议）也会触发观察器。只在最后一个弹窗关闭时恢复焦点。
+        const closed = hadDialog && !hasDialog;
+        hadDialog = hasDialog;
+        if (!closed) return;
         if (document.activeElement && document.activeElement !== document.body) return;
-        if (lastFocused && lastFocused.isConnected) lastFocused.focus();
+        if (lastFocused?.isConnected) lastFocused.focus({ preventScroll: true });
       });
     });
     observer.observe(document.body, { childList: true, subtree: true });
@@ -131,10 +145,10 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
       </aside>
 
       <PageShell className="min-w-0">
-        <header className="mobile-topbar mb-5 flex items-center gap-2.5 border-b pb-4 md:gap-2 md:pb-3">
-          <div className="mobile-only"><Brand compact /></div>
-          <div className="desktop-only mr-auto min-w-0 max-w-md flex-1">
-            <SearchBox items={data?.items ?? []} value={search} onChange={setSearch} onSelect={(item: Item) => { setSearch(item.name); openView("items"); }} onFocus={() => openView("items")} placeholder="搜索物品、条码、分类或位置" />
+        <header className="mobile-topbar mb-5 flex flex-wrap md:flex-nowrap items-center gap-2.5 border-b pb-4 md:gap-2 md:pb-3">
+          <div className="mobile-only mr-auto"><Brand compact /></div>
+          <div className={`mr-auto min-w-0 md:max-w-md md:flex-1 ${view === "items" ? "max-md:order-last max-md:w-full" : "desktop-only"}`}>
+            <SearchBox results={app.inventoryResults} paths={app.paths} value={search} onChange={changeSearch} onSelect={openDetail} />
           </div>
           <button onClick={cycleTheme} className="btn-ghost grid size-11 min-h-11 place-items-center p-0 md:size-10 md:min-h-10" aria-label={`当前主题:${theme === "system" ? "跟随系统" : theme === "light" ? "浅色" : "深色"}`} title="切换主题">{theme === "system" ? <Monitor size={18} /> : theme === "light" ? <Sun size={18} /> : <Moon size={18} />}</button>
           <button onClick={() => setModal("notifications")} className="btn-ghost relative grid size-11 min-h-11 place-items-center p-0 md:size-10 md:min-h-10" aria-label="查看提醒"><Bell size={18} />{lowStock.length + expiring.length + expired.length > 0 && <span className="absolute right-1.5 top-1.5 size-2 rounded-full" style={{ background: "var(--danger)" }} />}</button>
@@ -153,11 +167,18 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
             {loading ? <LoadingView /> : !data ? (
               <LoadFailedView message={loadError} onRetry={() => { setLoading(true); void refresh(); }} />
             ) : view === "dashboard" ? (
-              <DashboardView data={{ ...data!, items: data!.items.filter((item) => item.quantity > 0) }} forecastItems={data!.items} now={now} lowStock={lowStock} expiring={expiring} expired={expired} pending={pendingShopping} totalValue={totalValue} onNavigate={openView} onEdit={openEdit} onOpenDetail={openDetail} onImageUpload={uploadItemImage} onDuplicate={duplicateItem} onConsume={consume} onDelete={removeItem} onAddRestock={addRestockSuggestion} onQr={setQrItem} onAi={setAiItem} onAlerts={() => setModal("notifications")} onCreate={() => setModal("item")} onMerge={mergeItems} aiAvailable={aiAvailable} onOpenCategory={(category) => { changeCategoryFilter(category === "医药" ? "MEDICINE" : category); openView("items"); }} />
+              <DashboardView data={{ ...data!, items: data!.items.filter((item) => item.quantity > 0) }} forecastItems={data!.items} now={now} lowStock={lowStock} expiring={expiring} expired={expired} pending={pendingShopping} totalValue={totalValue} onNavigate={openView} onEdit={openEdit} onOpenDetail={openDetail} onImageUpload={uploadItemImage} onDuplicate={duplicateItem} onConsume={consume} onDelete={removeItem} onAddRestock={addRestockSuggestion} onQr={setQrItem} onAi={setAiItem} onAlerts={() => setModal("notifications")} onCreate={() => setModal("item")} onMerge={mergeItems} aiAvailable={aiAvailable} onOpenCategory={(category) => { setSearch(""); app.resetItemScope(); changeCategoryFilter(category === "医药" ? "MEDICINE" : category); openView("items"); }} />
             ) : view === "items" ? (
-              <ItemsView onRefresh={refresh} locationFilter={locationFilter} onChangeLocationFilter={changeLocationFilter} allItems={data!.items.filter((item) => item.quantity > 0)} usedUpItems={usedUpItems} itemsIgnoringCategory={itemsIgnoringCategory} locations={data!.locations} items={filteredItems} shopping={data!.shopping} search={search} setSearch={setSearch} filter={typeFilter} setFilter={changeTypeFilter} categoryFilter={categoryFilter} setCategoryFilter={changeCategoryFilter} onEdit={openEdit} onOpenDetail={openDetail} onImageUpload={uploadItemImage} onDuplicate={duplicateItem} onConsume={consume} onRemainingChange={updateRemaining} onPauseRestock={pauseRestock} onDelete={removeItem} onQr={setQrItem} onAi={setAiItem} onPrint={setPrintItems} onToast={setToast} onCopy={(item) => copyText(item.itemCode || item.id, "物品编号已复制")} onToggleShopping={toggleShopping} onFavoriteShopping={toggleFavoriteShopping} onAddShopping={() => setModal("shopping")} onCreate={() => setModal("item")} onToastWithUndo={(message, undo) => { setToast(message); setToastAction({ label: "撤销", onClick: async () => { try { await undo(); setToastAction(null); setToast("已恢复"); await refresh(); } catch (error) { setToast(error instanceof Error ? error.message : "撤销失败"); } } }); }} onBatchAi={() => { if (!aiAvailable) { setToast(role === "ADMIN" ? "AI 还没配置,先到设置里填好 API Key 再批量识别" : "AI 还没配置,请联系管理员在设置里配置"); if (role === "ADMIN") openView("settings"); return; } setModal("batch-ai"); }} onDeleteShopping={removeShopping} />
+              <ItemsView onRefresh={refresh} locationFilter={locationFilter} onChangeLocationFilter={changeLocationFilter} allItems={data!.items}
+                stockFilter={app.stockFilter} setStockFilter={app.setStockFilter} resetScope={app.resetItemScope}
+                paths={app.paths} results={app.inventoryResults} searchMatches={app.searchMatches}
+                returnItemId={app.returnItemId} onReturned={app.setReturnItemId}
+                usedUpItems={usedUpItems} itemsIgnoringCategory={itemsIgnoringCategory} locations={data!.locations} items={filteredItems} shopping={data!.shopping} search={search} setSearch={setSearch} filter={typeFilter} setFilter={changeTypeFilter} categoryFilter={categoryFilter} setCategoryFilter={changeCategoryFilter} onEdit={openEdit} onOpenDetail={openDetail} onImageUpload={uploadItemImage} onDuplicate={duplicateItem} onConsume={consume} onRemainingChange={updateRemaining} onPauseRestock={pauseRestock} onDelete={removeItem} onQr={setQrItem} onAi={setAiItem} onPrint={setPrintItems} onToast={setToast} onCopy={(item) => copyText(item.itemCode || item.id, "物品编号已复制")} onToggleShopping={toggleShopping} onFavoriteShopping={toggleFavoriteShopping} onAddShopping={() => setModal("shopping")} onCreate={(initialName) => {
+                  setEntry({ key: 0, initialName });
+                  setModal("item");
+                }} onToastWithUndo={(message, undo) => { setToast(message); setToastAction({ label: "撤销", onClick: async () => { try { await undo(); setToastAction(null); setToast("已恢复"); await refresh(); } catch (error) { setToast(error instanceof Error ? error.message : "撤销失败"); } } }); }} onBatchAi={() => { if (!aiAvailable) { setToast(role === "ADMIN" ? "AI 还没配置,先到设置里填好 API Key 再批量识别" : "AI 还没配置,请联系管理员在设置里配置"); if (role === "ADMIN") openView("settings"); return; } setModal("batch-ai"); }} onDeleteShopping={removeShopping} />
             ) : view === "locations" ? (
-              <LocationsView locations={data!.locations} items={data!.items} onAdd={() => { setEditingLocation(null); setModal("location"); }} onOpen={(name, id) => { changeLocationFilter(id); openView("items"); }} onEdit={(location) => { setEditingLocation(location); setModal("location"); }} onToast={setToast} onRefresh={refresh} />
+              <LocationsView locations={data!.locations} items={data!.items} onAdd={() => { setEditingLocation(null); setModal("location"); }} onOpen={(name, id) => { setSearch(""); app.resetItemScope(); changeLocationFilter(id); openView("items"); }} onEdit={(location) => { setEditingLocation(location); setModal("location"); }} onToast={setToast} onRefresh={refresh} />
             ) : view === "audit" ? (
               <AuditView items={data!.items.filter((item) => item.quantity > 0)} locations={data!.locations} onRefresh={refresh} onToast={setToast} />
             ) : view === "tasks" ? (
@@ -180,10 +201,10 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
       </nav>
 
       <AnimatePresence>
-        {modal === "item" && <ItemModal accountId={app.accountId} key={entry.key} defaults={editing ? undefined : entry.defaults} onContinue={(defaults, queued) => {
+        {modal === "item" && <ItemModal accountId={app.accountId} key={entry.key} initialName={entry.initialName} defaults={editing ? undefined : entry.defaults} onContinue={(defaults, queued) => {
           setEntry(({key}) => ({key: key + 1, defaults}));
           setToast(queued ? "已在本机排队，联网后同步" : "已录入，可继续添加");
-        }} locations={data?.locations ?? []} allItems={data?.items ?? []} item={editing} aiAvailable={aiAvailable} canConfigureAi={!readOnly && role === "ADMIN"} onConfigureAi={() => { closeModal(); openView("settings"); }} onClose={() => { setEntry({key: 0}); closeModal(); }} onCreate={addItem} onSaved={async (info?: { queued?: boolean }) => { setEntry({key: 0}); closeModal(); if (!info?.queued) setToast(editing ? "物品已更新" : "物品已录入"); await refresh(); }} />}
+        }} locations={data?.locations ?? []} allItems={data?.items ?? []} item={editing} aiAvailable={aiAvailable} canConfigureAi={!readOnly && role === "ADMIN"} onConfigureAi={() => { setEntry({key: 0}); closeModal(); openView("settings"); }} onClose={() => { setEntry({key: 0}); closeModal(); }} onCreate={addItem} onSaved={async (info?: { queued?: boolean }) => { setEntry({key: 0}); closeModal(); if (!info?.queued) setToast(editing ? "物品已更新" : "物品已录入"); await refresh(); }} />}
         {modal === "shopping" && <ShoppingModal onClose={closeModal} onAdd={addShoppingItem} />}
         {modal === "task" && <TaskModal onClose={closeModal} onSaved={async () => { closeModal(); setToast("任务已安排"); await refresh(); }} />}
         {modal === "location" && <LocationModal location={editingLocation} locations={data?.locations ?? []} onClose={closeModal} onSaved={async () => { const wasEditing = Boolean(editingLocation); closeModal(); setToast(wasEditing ? "空间已更新" : "新空间已创建"); await refresh(); }} />}
@@ -197,7 +218,7 @@ export function AppChrome({ children }: { children?: React.ReactNode }) {
       {chatOpen && <AiChat onClose={() => { setChatOpen(false); setChatSeed(null); }} aiAvailable={aiAvailable} canConfigureAi={!readOnly && role === "ADMIN"} onConfigureAi={() => { setChatOpen(false); setChatSeed(null); openView("settings"); }} seed={chatSeed} items={(data?.items ?? []).map((item) => ({ id: item.id, name: item.name }))} onOpenItem={(id) => { const target = data?.items.find((item) => item.id === id); if (!target) return; setChatOpen(false); openDetail(target); }} />}
       {printItems && <PrintStudio items={printItems} onClose={() => setPrintItems(null)} />}
       {showWelcome && !loadError && <WelcomeModal hasDemoData={data?.items.some((item) => item.itemCode?.startsWith("INV-DEMO-")) ?? false} onClose={() => dismissWelcome()} onAction={(action) => dismissWelcome(action)} />}
-      <AnimatePresence>{toast && <motion.div data-toast="1" initial={{ opacity: 0, y: 20, x: "-50%" }} animate={{ opacity: 1, y: 0, x: "-50%" }} exit={{ opacity: 0, y: 12, x: "-50%" }} role="status" aria-live="polite" className="fixed bottom-24 left-1/2 z-[70] flex max-w-[calc(100vw-32px)] items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-white shadow-2xl md:bottom-8" style={{ background: "#24242d" }}><span className="min-w-0">{toast}</span>{toastAction && <button type="button" onClick={() => void toastAction.onClick()} className="shrink-0 rounded-lg px-2 py-1 text-xs font-black" style={{ background: "rgba(255,255,255,.16)" }}>{toastAction.label}</button>}</motion.div>}</AnimatePresence>
+      <AnimatePresence>{toast && <motion.div data-toast="1" initial={{ opacity: 0, y: 20, x: "-50%" }} animate={{ opacity: 1, y: 0, x: "-50%" }} exit={{ opacity: 0, y: 12, x: "-50%" }} role="status" aria-live="polite" className="fixed bottom-24 left-1/2 z-[70] flex w-max max-w-[calc(100vw-32px)] items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-white shadow-2xl md:bottom-8" style={{ background: "#24242d" }}><span className="min-w-0">{toast}</span>{toastAction && <button type="button" onClick={() => void toastAction.onClick()} className="min-h-11 shrink-0 rounded-lg px-3 py-1 text-xs font-black" style={{ background: "rgba(255,255,255,.16)" }}>{toastAction.label}</button>}</motion.div>}</AnimatePresence>
     </div>
   );
 }

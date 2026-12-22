@@ -12,7 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { matchesSearch } from "../../src/lib/item-search.ts";
+import { matchesSearch, searchSuggestions, searchTerms } from "../../src/lib/item-search.ts";
 
 const item = {
   name: "未漂白厨房用纸",
@@ -55,21 +55,44 @@ test("字段缺失不会炸(空间/备注/标签都可能是空的)", () => {
   assert.equal(matchesSearch(bare, "备注"), false);
 });
 
+test("空格、全角空格与换行可以组合多个字段，所有词必须同时命中", () => {
+  const terms = searchTerms(" 纸品　买二送一\nINV-2026   纸品 ");
+  assert.deepEqual(terms, ["纸品", "买二送一", "inv-2026"]);
+  assert.equal(matchesSearch(item, terms), true);
+  assert.equal(matchesSearch(item, "买二送一 纸品 不存在"), false);
+  assert.equal(matchesSearch(item, "纸品 20261124-abc"), true);
+});
+
+test("按上级空间和子空间组合查询，不串到另一间房", () => {
+  const milk = {name: "全脂牛奶", location: {name: "冰箱"}};
+  assert.ok(matchesSearch(milk, "厨房 牛奶", "厨房/冰箱"));
+  assert.ok(matchesSearch(milk, "冰箱 全脂 厨房", "厨房/冰箱"));
+  assert.ok(!matchesSearch(milk, "厨房 牛奶", "客厅/冰箱"));
+});
+
+test("同名按条码或物品编号直达，名称优先于备注，限六条且不影响列表顺序", () => {
+  const notes = Array.from({length: 8}, (_, i) => ({name: "备注" + i, notes: "box"}));
+  const name = {name: "BOX"};
+  const code = {name: "纸巾", barcode: "box"};
+  const matches = [...notes, name, code];
+  assert.deepEqual(searchSuggestions(matches, "Box"), [code, name, ...notes.slice(0,4)]);
+  assert.equal(matches[0], notes[0]);
+  assert.deepEqual(searchSuggestions(matches, " "), []);
+});
+
 test("三处调用点都用同一份定义(挡住以后又各写一套)", () => {
-  // 这条是源码级的守卫:三个文件都必须 import matchesSearch,
-  // 而不是各自再写一遍 [item.name, item.itemCode, ...].some(...)
-  const files = [
-    "src/components/app/app-provider.tsx",
-    "src/components/search-box.tsx",
-  ];
-  for (const file of files) {
-    const code = readFileSync(file, "utf8");
-    // 走共用入口也算数:筛选条件抽到 lib/item-visibility 之后,provider 不再自己调 matchesSearch,
-    // 而是 pickVisibleItems → matchesItemFilters → matchesSearch —— 字段清单仍旧只有一份。
-    const viaSearch = /from "@\/lib\/item-search"/.test(code) && /matchesSearch\(/.test(code);
-    const viaVisibility = /from "@\/lib\/item-visibility"/.test(code) && /pickVisibleItems\(/.test(code);
-    assert.ok(viaSearch || viaVisibility, `${file} 应当经过共用的搜索/筛选定义(matchesSearch 或 pickVisibleItems),而不是自己再写一遍`);
-  }
+  // 下拉直接使用列表匹配结果。独自扫全屋数据会让已用完、空间筛选和卡片数量对不上。
+  const provider = readFileSync("src/components/app/app-provider.tsx", "utf8");
+  const chrome = readFileSync("src/components/app/app-chrome.tsx", "utf8");
+  const search = readFileSync("src/components/search-box.tsx", "utf8");
+  const list = readFileSync("src/components/views/items-view.tsx", "utf8");
+  assert.match(provider, /matchesSearch\(item, terms, paths\.get/);
+  assert.match(provider, /pickVisibleItems\(searchMatches, itemFilters, "live"\)/);
+  assert.match(provider, /pickVisibleItems\(searchMatches, itemFilters, "usedUp"\)/);
+  assert.match(chrome, /<SearchBox results=\{app\.inventoryResults\}/);
+  assert.match(chrome, /<ItemsView[^>]+results=\{app\.inventoryResults\}/);
+  assert.match(search, /searchSuggestions\(results, term\)/);
+  assert.match(list, /sortItems\(results,/);
 
   // 那一跳也不能丢:字段清单最终只落在 matchesSearch 一处。
   const visibility = readFileSync("src/lib/item-visibility.ts", "utf8");
@@ -77,7 +100,8 @@ test("三处调用点都用同一份定义(挡住以后又各写一套)", () => 
 
   // 接口侧:q 的 OR 条件必须同时包含备注与编号(字段清单与服务端保持一致)
   const route = readFileSync("src/app/api/items/route.ts", "utf8");
-  for (const field of ["name", "itemCode", "category", "notes", "autoTags"]) {
+  assert.match(route, /matchesSearch\(item, terms, paths\.get/);
+  for (const field of ["name", "itemCode", "category", "notes", "autoTags", "barcode", "serialNumber", "loanedTo", "lotNumber"]) {
     assert.match(route, new RegExp(`${field}: \\{ contains: search \\}`), `接口 q 应当覆盖 ${field}`);
   }
   assert.match(route, /location: \{ name: \{ contains: search \} \}/, "接口 q 应当覆盖空间名");

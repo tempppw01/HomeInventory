@@ -359,7 +359,8 @@ button:disabled, input:disabled, select:disabled, textarea:disabled, [aria-disab
 }
 code, pre, kbd, .font-mono, .font-code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring-color) 15%, transparent); }
-.input.search-input { padding-left: 44px; }
+.input.search-input { padding-inline: 44px; }
+
 .input.input-icon { padding-left: 44px; }
 /* Unlayered rules beat Tailwind utilities, so icon padding needs its own classes. */
 .input.input-icon-end { padding-right: 44px; }
@@ -634,6 +635,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* Intent locks.
    These declarations stay outside @layer components on purpose: they define the
    component contract and must not be overridden by utility classes. */
+@media (max-width: 767px) {
+  .stock-room .ds-page-header { align-items: stretch; }
+  .inventory-toolbar { gap: 4px; }
+  .inventory-toolbar select { padding-inline: 8px; max-width: none; }
+  .inventory-toolbar .btn-ghost { min-width: 44px; justify-content: center; padding-inline: 8px; }
+  .stock-room [id="inventory-items"], .stock-room [id="shopping-list"] { scroll-margin-top: 144px; }
+  .level-control { scroll-margin-block: 140px calc(104px + env(safe-area-inset-bottom)); }
+  .stock-room .ds-page-header > :last-child { flex-wrap: nowrap; gap: 6px; }
+  .stock-room .ds-page-header > :last-child > button { width: 44px; height: 44px; flex: none; padding: 0; }
+  .stock-room .ds-page-header .view-picker { flex: 1; min-width: 0; }
+  .stock-room .view-picker button { flex: 1; }
+  .mobile-topbar:has(.search-input:focus) { z-index: 45; }
+}
+.stock-grid:has(.level-preset) > [data-result-id] { align-self: start; height: auto; }
+.stock-grid:has(.level-preset) > [data-result-id] .surface { height: auto; }
+@media (max-width: 520px) {
+  [data-form-row]:has(.level-gauge) { display: block; }
+  [data-form-row]:has(.level-gauge) > span:first-child { display: none; }
+}
 .surface { border-radius: var(--radius-card); }
 .btn-ghost, .ds-button-secondary { color: var(--foreground); }
 .ds-button-danger { color: var(--danger); }
@@ -686,7 +706,7 @@ body:has([role="dialog"][aria-modal="true"]) .assistant-fab {
 @media screen and (max-width:767px) {
   .dashboard-overview > section:first-child {padding:18px}
   .dashboard-overview > section:first-child::after {display:none}
-  .stock-room > header {margin-bottom:10px;align-items:center}
+  .stock-room > header {margin-bottom:10px}
   .stock-room > header p {display:none}
   .stock-room > header h1 {font-size:1.2rem}
   .stock-room > header {flex-wrap:wrap;row-gap:6px}
@@ -723,6 +743,53 @@ body:has([role="dialog"][aria-modal="true"]) .assistant-fab {
 }
 
 /* 物品浏览的多元视图：照片墙强调识别，到期轴强调时间，表格强调批量核对。 */
+/* 余量的读数与触控分开，原生滑块保留键盘、触控和辅助技术支持。 */
+.level-control { margin-top: 10px; padding-top: 7px; border-top: 1px solid var(--hairline); }
+.level-gauge {
+  --liquid: var(--success);
+  display: flex; align-items: center; min-width: 0;
+  color: var(--liquid);
+}
+@supports (color: light-dark(black, white)) {
+  .level-gauge { --liquid: light-dark(#23786d, #79cebe); }
+}
+.level-gauge[data-low="true"] { --liquid: var(--danger-strong); }
+.level-value { display: flex; align-items: center; gap: 6px; min-width: 73px; min-height: 44px; border-radius: 10px; }
+.level-step { display: grid; flex: 0 0 44px; height: 44px; place-items: center; border-radius: 50%; }
+.level-step > span {
+  display: grid; width: 29px; height: 29px; place-items: center; border-radius: 50%;
+  background: var(--surface-soft); color: var(--foreground);
+}
+.level-step:disabled { opacity: .42; }
+.level-track, .level-static {
+  flex: 1; min-width: 0; width: 100%; margin: 0; border: 0;
+  background: transparent;
+  --fill: linear-gradient(to right, var(--liquid) var(--level), var(--surface-soft) var(--level));
+}
+.level-track { height: 44px; appearance: none; cursor: pointer; touch-action: pan-y; border-radius: 9px; }
+.level-static { height: 7px; border-radius: 7px; margin-left: 10px; background: var(--fill); }
+.level-track::-webkit-slider-runnable-track { height: 8px; background: var(--fill); border-radius: 8px; }
+.level-track::-moz-range-track { height: 8px; background: var(--fill); border-radius: 8px; }
+.level-track::-webkit-slider-thumb {
+  appearance: none; width: 20px; height: 20px; margin-top: -6px;
+  border: 3px solid var(--surface-solid); border-radius: 50%; background: var(--liquid);
+  box-shadow: 0 0 0 1px var(--liquid), 0 2px 5px #0002;
+}
+.level-track::-moz-range-thumb {
+  width: 14px; height: 14px; border: 3px solid var(--surface-solid); border-radius: 50%;
+  background: var(--liquid); box-shadow: 0 0 0 1px var(--liquid), 0 2px 5px #0002;
+}
+.level-track:active::-webkit-slider-thumb { box-shadow: 0 0 0 5px color-mix(in srgb,var(--liquid) 20%,transparent); }
+.level-preset {
+  min-height: 44px; border-radius: 11px; background: var(--surface-soft);
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.level-preset[aria-pressed="true"] { color: var(--primary-strong); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+@media (hover:hover) {
+  .level-step:enabled:hover > span, .level-preset:hover, button.level-value:hover { color: var(--primary-strong); background: var(--primary-soft); }
+}
+@media (forced-colors:active) { .level-track { appearance: auto; } }
+
 .view-picker { display:flex; gap:3px; padding:3px; border:1px solid var(--hairline); border-radius:13px; background:var(--surface-soft); }
 .view-picker button { display:inline-flex; align-items:center; gap:5px; min-height:34px; padding:5px 8px; border-radius:9px; color:var(--muted); font-size:11px; font-weight:800; }
 .view-picker button[aria-pressed="true"] { color:var(--primary-strong); background:var(--surface-solid); box-shadow:0 1px 5px color-mix(in srgb,var(--foreground) 12%,transparent); }

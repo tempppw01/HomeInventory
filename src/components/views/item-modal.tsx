@@ -26,6 +26,7 @@ import { guessItemType, ItemTypeGuess } from "@/lib/item-type-guess";
 import { ItemDraft, SavedItemTemplate, emptyDraft, compressImage, categories, units, itemTemplateStorageKey, dateInputValue, purchaseDatePresets, expiryDatePresets, purchaseAgeLabel, isMoneyInput, moneyValue, normalizedItemName, findCommonItemTemplate, request } from "../shared";
 import { Modal, ImageLightbox } from "./modals";
 import { localDateString, localDateOf } from "@/lib/local-date";
+import { RemainingGauge } from "@/components/remaining-control";
 import { compareDrafts } from "@/lib/item-conflict";
 import { ConflictReview } from "./conflict-review";
 
@@ -33,11 +34,11 @@ function toDraft(item: Item): ItemDraft {
   return { barcode: item.barcode ?? "", lotNumber: item.lotNumber ?? "", openedOn: item.openedOn ?? "", openDays: item.openDays?.toString() ?? "", serialNumber: item.serialNumber ?? "", warrantyUntil: item.warrantyUntil ?? "", loanedTo: item.loanedTo ?? "", returnOn: item.returnOn ?? "", name: item.name, category: item.category, type: item.type, quantity: item.quantity, minQuantity: item.minQuantity, remainingPercent: item.remainingPercent, unit: item.unit, price: item.price?.toString() ?? "", purchaseDate: localDateOf(item.purchaseDate), expiryDate: item.type === "CONSUMABLE" ? localDateOf(item.packageExpiry === undefined ? item.expiryDate : item.packageExpiry) : "", locationId: item.locationId ?? "", notes: item.notes ?? "", imageUrl: item.imageUrl ?? "", aiSummary: item.aiSummary ?? "", aiStorageAdvice: item.aiStorageAdvice ?? "", aiUsageAdvice: item.aiUsageAdvice ?? "", aiReplenishmentAdvice: item.aiReplenishmentAdvice ?? "" };
 }
 
-export function ItemModal({ accountId, defaults, onContinue, locations, allItems, item, onClose, onSaved, onCreate, aiAvailable = true, canConfigureAi = false, onConfigureAi }: { accountId?: string; defaults?: Partial<ItemDraft>; onContinue?: (defaults: Partial<ItemDraft>, queued: boolean) => void; locations: Location[]; allItems: Item[]; item: Item | null; onClose: () => void; onSaved: (info?: { queued?: boolean }) => void; onCreate?: (payload: Record<string, unknown>, name: string) => Promise<{ ok: boolean; queued?: boolean; message?: string }>; aiAvailable?: boolean; canConfigureAi?: boolean; onConfigureAi?: () => void }) {
+export function ItemModal({ accountId, initialName, defaults, onContinue, locations, allItems, item, onClose, onSaved, onCreate, aiAvailable = true, canConfigureAi = false, onConfigureAi }: { accountId?: string; initialName?: string; defaults?: Partial<ItemDraft>; onContinue?: (defaults: Partial<ItemDraft>, queued: boolean) => void; locations: Location[]; allItems: Item[]; item: Item | null; onClose: () => void; onSaved: (info?: { queued?: boolean }) => void; onCreate?: (payload: Record<string, unknown>, name: string) => Promise<{ ok: boolean; queued?: boolean; message?: string }>; aiAvailable?: boolean; canConfigureAi?: boolean; onConfigureAi?: () => void }) {
   // A second click could still fire before the `saving` state renders, so the
   // guard is a ref: the first call wins and the duplicate returns immediately.
   const submittingRef = useRef(false);
-  const [draft, setDraft] = useState<ItemDraft>(() => item ? toDraft(item) : { ...emptyDraft, ...defaults });
+  const [draft, setDraft] = useState<ItemDraft>(() => item ? toDraft(item) : { ...emptyDraft, name: initialName ?? "", ...defaults });
   const [scanProduct, setScanProduct] = useState(false);
   const products = barcodeMatches(allItems, draft.barcode || "", item?.id);
   const [allowAnalysis, setAllowAnalysis] = useState(false);
@@ -441,8 +442,8 @@ export function ItemModal({ accountId, defaults, onContinue, locations, allItems
       </FormRow>
       {isLiquidConsumable(draft) && (
         <FormRow label="剩余量" icon={<Gauge size={14} />}>
-          <RemainingLevelInline value={draft.remainingPercent} onChange={(next) => set("remainingPercent", next)} />
-          <p className="mb-0 mt-1.5 text-xs muted">用百分比记录单瓶余量。</p>
+          <RemainingGauge value={draft.remainingPercent} onChange={(next) => set("remainingPercent", next)} />
+          <p className="mb-0 mt-1.5 text-xs muted">调整余量不会改变库存数量。</p>
         </FormRow>
       )}
       <AccordionRow label="图片" summary={draft.imageUrl ? "已添加" : "未添加"} open={imageOpen} onToggle={() => setImageOpen((open) => !open)} icon={<Camera size={14} />}><div className="px-3">
@@ -559,17 +560,6 @@ function AccordionRow({ label, summary, open, onToggle, children, icon }: { labe
         <ChevronDown size={17} className={"shrink-0 transition " + (open ? "rotate-180" : "")} style={{ color: "var(--muted)" }} />
       </button>
       {open && <div className="pb-3">{children}</div>}
-    </div>
-  );
-}
-
-function RemainingLevelInline({ value, onChange }: { value: number; onChange: (next: number) => void }) {
-  const level = Math.min(100, Math.max(0, Math.round(value)));
-  const color = level <= 20 ? "var(--danger)" : level <= 45 ? "var(--warning)" : "var(--primary)";
-  return (
-    <div className="flex items-center gap-3">
-      <input type="range" min={0} max={100} step={5} value={level} onChange={(event) => onChange(Number(event.target.value))} className="min-w-0 flex-1" aria-label="剩余量" style={{ accentColor: color }} />
-      <span className="w-10 shrink-0 text-right text-sm font-black tabular-nums" style={{ color }}>{level}%</span>
     </div>
   );
 }

@@ -5,10 +5,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { DashboardData, HouseholdTask, Item, Location, ShoppingItem } from "@/types";
 
 import { useConfirm } from "@/components/confirm-dialog";
+import { saveRemaining, type SaveRemaining } from "@/components/remaining-control";
 import { ReadOnlyContext, View, ThemeMode, ItemQuickFilter, compressImage, returnStateKey, readReturnState, welcomeStorageKey, legacyWelcomeStorageKeys, normalizedItemName, expiryDays, request, ExpiryWindowContext } from "@/components/shared";
 import { pathForTarget, pathForView, viewForPath } from "@/components/app/routes";
 import { isCountUnit, isLiquidConsumable } from "@/lib/item-metrics";
-import { pickVisibleItems } from "@/lib/item-visibility";
+import { needsColdStorage, pickVisibleItems, type StockFilter } from "@/lib/item-visibility";
+import { matchesSearch, searchTerms } from "@/lib/item-search";
+import { locationPathsById } from "@/lib/location-path";
 import { accountQueue, isRetryable, makeOperation, oldest, shouldAttemptNow, shouldQueue, type OutboxOperation } from "@/lib/outbox-core";
 import { deleteOperation, listOperations, putOperation } from "@/lib/outbox-idb";
 import { localDateString } from "@/lib/local-date";
@@ -46,6 +49,8 @@ function useAppState() {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<ItemQuickFilter>("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [stockFilter, setStockFilter] = useState<StockFilter>("live");
+  const [returnItemId, setReturnItemId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalKind>(null);
   const [editing, setEditing] = useState<Item | null>(null);
   const [editingLocation, setEditingLocation] = useState<Location | null>(null);
@@ -89,9 +94,12 @@ function useAppState() {
   }, []);
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !document.querySelector('[role="dialog"]')) {
+        const input = document.getElementById("global-search");
+        if (!input?.getClientRects().length) return;
         event.preventDefault();
-        document.getElementById("global-search")?.focus();
+        input.focus();
+        if (input instanceof HTMLInputElement) input.select();
       }
     };
     window.addEventListener("keydown", onShortcut);
@@ -248,6 +256,12 @@ function useAppState() {
   const changeCategoryFilter = useCallback((nextFilter: string) => {
     setCategoryFilter(nextFilter);
   }, []);
+  const resetItemScope = (stock: StockFilter = "live") => {
+    setTypeFilter("ALL");
+    setCategoryFilter("ALL");
+    setLocationFilter("ALL");
+    setStockFilter(stock);
+  };
   useEffect(() => {
     const saved = localStorage.getItem("home-inventory-sidebar-collapsed");
     if (saved === null) return;
@@ -300,9 +314,9 @@ function useAppState() {
   // 从 /items/[id] 返回时恢复离开前的视图、搜索与筛选:视图现在靠 URL 还原,
   // 其余条件仍走同一份 sessionStorage 快照。
   useEffect(() => {
-    const saved = readReturnState();
-    if (!saved.view && !saved.search) return;
     const frame = requestAnimationFrame(() => {
+      // 只有实际执行恢复时才消费快照，避免 Strict Mode 的首次清理把快照丢掉。
+      const saved = readReturnState();
       if (saved.view) {
         const href = pathForView(saved.view);
         if (href !== pathnameRef.current) router.replace(href);
@@ -310,6 +324,9 @@ function useAppState() {
       if (typeof saved.search === "string") setSearch(saved.search);
       if (saved.typeFilter) setTypeFilter(saved.typeFilter);
       if (typeof saved.categoryFilter === "string") setCategoryFilter(saved.categoryFilter);
+      if (typeof saved.locationFilter === "string") setLocationFilter(saved.locationFilter);
+      if (saved.stockFilter === "cold" || saved.stockFilter === "usedUp") setStockFilter(saved.stockFilter);
+      if (saved.view === "items" && typeof saved.itemId === "string") setReturnItemId(saved.itemId);
     });
     return () => cancelAnimationFrame(frame);
   }, [router]);
@@ -335,21 +352,32 @@ function useAppState() {
     return locationSubtreeIds(data.locations, locationFilter);
   }, [data, locationFilter]);
 
+  const paths = useMemo(() => locationPathsById(data?.locations ?? []), [data?.locations]);
+  // 全屋文本匹配只做一次。下拉、筛选和空结果恢复都从这里取，避免每输入一个字又扫几遍备注。
+  const searchMatches = useMemo(() => {
+    const terms = searchTerms(search);
+    const rows = data?.items ?? [];
+    return terms.length ? rows.filter((item) => matchesSearch(item, terms, paths.get(item.locationId ?? ""))) : rows;
+  }, [data?.items, paths, search]);
   const itemFilters = useMemo(
-    () => ({ search, typeFilter, categoryFilter, spaceScope }),
-    [search, typeFilter, categoryFilter, spaceScope],
+    () => ({ search: "", typeFilter, categoryFilter, spaceScope }),
+    [typeFilter, categoryFilter, spaceScope],
   );
-  const filteredItems = useMemo(() => pickVisibleItems(data?.items ?? [], itemFilters, "live"), [data, itemFilters]);
+  const filteredItems = useMemo(() => pickVisibleItems(searchMatches, itemFilters, "live"), [searchMatches, itemFilters]);
   // 分类轨道上每个分类的「N 件」必须等于点它之后屏幕上的件数 —— 所以计数要**排除分类本身**这一个条件
   // (空间/类型/搜索照算):直接用 filteredItems 的话,选中某分类后其他分类会因为列表里只剩这一类而变成 0 甚至消失,
   // 用户就再也切不回去了(2026-11-28 真机实测:厨房里「饮品 4」点下去只给 2 件)。
   const itemsIgnoringCategory = useMemo(
-    () => pickVisibleItems(data?.items ?? [], { ...itemFilters, categoryFilter: "ALL" }, "live"),
-    [data, itemFilters],
+    () => pickVisibleItems(searchMatches, { ...itemFilters, categoryFilter: "ALL" }, stockFilter === "usedUp" ? "usedUp" : "live"),
+    [searchMatches, itemFilters, stockFilter],
   );
   // 已用完(0 件)的物品另有入口(物品页的「已用完」):它们按设计不在物品页、搜索、回收站里,
   // 于是空间删不掉、补货也无从下手(v0.1.112 实测),但也不能让它们挤进「还在用」那份列表。
-  const usedUpItems = useMemo(() => pickVisibleItems(data?.items ?? [], itemFilters, "usedUp"), [data, itemFilters]);
+  const usedUpItems = useMemo(() => pickVisibleItems(searchMatches, itemFilters, "usedUp"), [searchMatches, itemFilters]);
+  const inventoryResults = useMemo(() => {
+    if (stockFilter === "usedUp") return usedUpItems;
+    return stockFilter === "cold" ? filteredItems.filter(needsColdStorage) : filteredItems;
+  }, [stockFilter, filteredItems, usedUpItems]);
 
   const lowStock = data?.preferences?.lowStockReminder === false ? [] : (data?.items ?? []).filter((item) => isLowStock(item, now));
   const pendingShopping = (data?.shopping ?? []).filter((item) => item.status === "PENDING");
@@ -379,7 +407,14 @@ function useAppState() {
   const deleteTask = async (task: HouseholdTask) => { if (!(await askConfirm(`确定删除任务「${task.title}」吗?删除后无法恢复。`, { title: "删除任务", confirmLabel: "删除任务", tone: "danger" }))) return; try { await request("/api/tasks", { method: "PATCH", body: JSON.stringify({ id: task.id, action: "delete" }) }); setToast("任务已删除"); await refresh(); } catch (error) { setToast(error instanceof Error ? error.message : "删除任务失败"); } };
 
   const openEdit = (item: Item) => { setEditing(item); setModal("item"); };
-  const openDetail = (item: Item) => { try { window.sessionStorage.setItem(returnStateKey, JSON.stringify({ view, search, typeFilter, categoryFilter })); } catch { /* Private mode: returning will simply reset the list. */ } window.location.assign(`/items/${encodeURIComponent(item.id)}`); };
+  const openDetail = (item: Item) => {
+    try {
+      window.sessionStorage.setItem(returnStateKey, JSON.stringify({
+        view, search, typeFilter, categoryFilter, locationFilter, stockFilter, itemId: item.id,
+      }));
+    } catch { /* 禁用会话存储时仍可查看详情 */ }
+    window.location.assign(`/items/${encodeURIComponent(item.id)}`);
+  };
   const uploadItemImage = async (item: Item, file?: File) => {
     if (!file) return;
     try {
@@ -493,7 +528,7 @@ function useAppState() {
 
   const consume = async (item: Item) => {
     if (isLiquidConsumable(item)) {
-      setToast(`${item.name} 请通过右侧余量刻度记录使用进度`);
+      setToast(`${item.name} 请通过卡片下方的余量条记录使用进度`);
       return;
     }
     if (item.quantity <= 0) return;
@@ -509,16 +544,29 @@ function useAppState() {
   };
 
 
-  const updateRemaining = async (item: Item, remainingPercent: number) => {
-    const next = Math.min(100, Math.max(0, Math.round(remainingPercent)));
-    const previous = item.remainingPercent;
-    setData((current) => current ? { ...current, items: current.items.map((entry) => entry.id === item.id ? { ...entry, remainingPercent: next } : entry) } : current);
+  const updateRemaining: SaveRemaining = async (item, remainingPercent) => {
+    if (readOnly || item.quantity <= 0 || item.remainingPercent === remainingPercent) return;
+    setToastAction(null);
     try {
-      await request(`/api/items/${item.id}`, { method: "PATCH", body: JSON.stringify({ remainingPercent: next }) });
-      setToast(`${item.name} 剩余量已调整为 ${next}%`);
+      const { updated, undo } = await saveRemaining(item, remainingPercent);
+      setData(current => current ? { ...current, items: current.items.map(row => row.id !== item.id ? row : {
+        ...row, remainingPercent: updated.remainingPercent, updatedAt: updated.updatedAt, consumeRate: updated.consumeRate,
+      }) } : current);
+      setToast(`${item.name} 余量已更新为 ${updated.remainingPercent}%`);
+      if (undo) setToastAction({ label: "撤销", onClick: async () => {
+        setToastAction(null);
+        try {
+          await undo();
+          setToast(`已恢复到 ${item.remainingPercent}%`);
+        } catch (error) {
+          setToast(error instanceof Error ? error.message : "撤销失败，请核对余量");
+        }
+        await refresh();
+      } });
+      void refresh();
     } catch (error) {
-      setData((current) => current ? { ...current, items: current.items.map((entry) => entry.id === item.id ? { ...entry, remainingPercent: previous } : entry) } : current);
-      setToast(error instanceof Error ? error.message : "剩余量保存失败");
+      if (error instanceof Error && "status" in error && error.status === 409) await refresh();
+      throw error; // 让卡片保留刚才调好的数值，用户可以重试或取消。
     }
   };
 
@@ -696,7 +744,8 @@ function useAppState() {
     setToastAction,
     view, pathname, openView, beginNavigation,
     search, setSearch, typeFilter, categoryFilter, changeTypeFilter, changeCategoryFilter, filteredItems, usedUpItems, itemsIgnoringCategory, offline, lastSyncedAt,
-    locationFilter, changeLocationFilter,
+    locationFilter, changeLocationFilter, stockFilter, setStockFilter, resetItemScope,
+    searchMatches, inventoryResults, paths, returnItemId, setReturnItemId,
     accountId, readOnly, role, lowStock, pendingShopping, tasks, expiring, expired, totalValue, now,
     theme, setThemeMode, cycleTheme, density, setDensity, motionMode, setMotionMode,
     sidebarCollapsed, toggleSidebar,

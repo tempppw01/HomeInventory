@@ -52,7 +52,7 @@ export default async function ItemDetailPage({ params }: { params: Promise<{ id:
   const expiryWindowDays = preferences?.expiryReminderDays ?? PREFERENCE_LIMITS.expiryReminderDays.fallback;
   const dailyCost = dailyUsageCost(item);
   const useDays = estimatedUseDays(item);
-  const showRemaining = isLiquidConsumable(item);
+  const showRemaining = item.quantity > 0 && isLiquidConsumable(item);
   const ai = itemAiHighlights(item);
   // 有效期剩几天:药品/食品最要紧的一项,之前详情页完全没有显示。
   // 天数与颜色都用全站唯一的判定口径(此前详情页自己算一遍,且「今天到期」判成警示色而不是危险色)
@@ -129,13 +129,14 @@ export default async function ItemDetailPage({ params }: { params: Promise<{ id:
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <Stat icon={<Package size={14} />} label="当前数量" value={`${item.quantity} ${item.unit}`} />
-              {canEdit && (
+              {showRemaining && <Stat icon={<Droplets size={14} />} label="当前剩余量" value={`${Math.round(item.remainingPercent)}%`} tone={item.remainingPercent <= LIQUID_LOW_PERCENT ? "var(--danger)" : undefined} />}
+              {canEdit && item.type === "CONSUMABLE" && item.quantity > 0 && (
                 <div className="sm:col-span-2">
                   <ItemQuickActions
-                    itemId={item.id}
-                    unit={item.unit}
-                    type={item.type}
-                    remainingPercent={item.remainingPercent}
+                    item={{
+                      id: item.id, name: item.name, unit: item.unit, quantity: item.quantity,
+                      remainingPercent: item.remainingPercent, updatedAt: item.updatedAt.toISOString(),
+                    }}
                     isLiquid={showRemaining}
                   />
                 </div>
@@ -159,7 +160,6 @@ export default async function ItemDetailPage({ params }: { params: Promise<{ id:
                   />
                 )}
               </div>
-              {showRemaining && <Stat icon={<Droplets size={14} />} label="当前剩余量" value={`${Math.round(item.remainingPercent)}%`} tone={item.remainingPercent <= LIQUID_LOW_PERCENT ? "var(--danger)" : undefined} />}
             </div>
           </Panel>
 

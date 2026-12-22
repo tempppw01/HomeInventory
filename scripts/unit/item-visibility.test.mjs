@@ -124,13 +124,15 @@ test("源码级守卫:分类轨道上的数必须等于点它之后看到的件�
   const basisBlock = view.slice(basisAt, view.indexOf("const count = category ===", basisAt));
   assert.match(basisBlock, /itemsIgnoringCategory/, "计数基准要来自「排除分类条件」那份");
   assert.doesNotMatch(basisBlock, /allItems/, "不要再从 allItems 数 —— 那是全屋那份,与点下去的结果不一致");
-  assert.match(basisBlock, /coldOnly[\s\S]{0,200}COLD/, "计数基准要跟着「只看需冷藏」走,否则栏里的数和点进去的件数对不上");
+  assert.match(basisBlock, /coldOnly[\s\S]{0,200}needsColdStorage/, "计数基准要跟着「只看需冷藏」走,否则栏里的数和点进去的件数对不上");
   const countAt = view.indexOf("const count = category ===");
   assert.ok(countAt > 0, "没找到每类计数");
   const countLine = view.slice(countAt, view.indexOf("\n", countAt));
   assert.match(countLine, /basis/, "每类计数要用上面那份基准");
   assert.doesNotMatch(countLine, /allItems/, "不要再从 allItems 数 —— 那是全屋那份,与点下去的结果不一致");
   const provider = readFileSync(new URL("../../src/components/app/app-provider.tsx", import.meta.url), "utf8");
+  assert.match(provider, /categoryFilter: "ALL" \}, stockFilter === "usedUp" \? "usedUp" : "live"/, "已用完视图的分类数要来自已用完物品");
+  assert.match(provider, /stockFilter === "cold" \? filteredItems\.filter\(needsColdStorage\)/, "分类与列表共用冷藏规则");
   assert.match(provider, /categoryFilter: "ALL" \}/, "那份列表必须把分类条件置成 ALL(排除分类本身)");
 });
 

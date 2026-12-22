@@ -18,6 +18,11 @@ export function formatLocationPath(segments: readonly string[]): string {
   return segments.filter(Boolean).join("/");
 }
 
+export function locationPathsById(locations: readonly { id: string; name: string; parentId?: string | null }[]) {
+  const segments = locationSegmentsById(locations.map(({ id, name, parentId }) => ({ id, name, parentId: parentId ?? null })));
+  return new Map([...segments].map(([id, parts]) => [id, formatLocationPath(parts)]));
+}
+
 /** 从扁平列表算出 id → 完整路径分段(供导出使用)。 */
 export function locationSegmentsById(locations: readonly LocationLike[]): Map<string, string[]> {
   const byId = new Map(locations.map((row) => [row.id, row]));

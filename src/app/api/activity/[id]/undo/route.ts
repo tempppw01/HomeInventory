@@ -7,9 +7,11 @@ import { planConsumeUndo } from "@/lib/consume-undo";
 import { needsRestock } from "@/lib/item-metrics";
 import { withWriteRetry } from "@/lib/write-retry";
 
+class UndoConflict extends Error {}
+
 type Context = { params: Promise<{ id: string }> };
 
-export async function POST(_: Request, { params }: Context) {
+export async function POST(request: Request, { params }: Context) {
   try {
     const { id } = await params;
     const actor = await currentUser();
@@ -26,6 +28,10 @@ export async function POST(_: Request, { params }: Context) {
 
       const item = await tx.item.findFirst({ where: { id: activity.itemId, deletedAt: null } });
       if (!item) return { error: "物品不存在或已在回收站", status: 409 as const };
+      const expected = request.headers.get("x-item-version");
+      if (expected && expected !== item.updatedAt.toISOString()) {
+        return { error: "物品又有变动，未撤销。请核对最新余量。", status: 409 as const };
+      }
 
       const plan = planConsumeUndo(activity);
       if (plan.kind === "legacy-percent") {
@@ -65,7 +71,12 @@ export async function POST(_: Request, { params }: Context) {
 
       if (plan.kind === "percent") {
         nextPercent = plan.percentBefore;
-        await tx.item.update({ where: { id: item.id }, data: { remainingPercent: nextPercent } });
+        const changed = await tx.item.updateMany({
+          where: { id: item.id, deletedAt: null, ...(expected ? { updatedAt: item.updatedAt } : {}) },
+          data: { remainingPercent: nextPercent },
+        });
+        // 读取与认领之间也可能有其他人写入。抛错使本次认领一并回滚。
+        if (!changed.count) throw new UndoConflict();
       } else {
         nextQuantity = item.quantity + 1;
         await tx.item.update({ where: { id: item.id }, data: { quantity: { increment: 1 } } });
@@ -102,6 +113,7 @@ export async function POST(_: Request, { params }: Context) {
     if ("error" in result) return NextResponse.json({ error: result.error }, { status: result.status });
     return NextResponse.json({ ok: true, item: result.item, undo: result.undo, consumeRate: result.consumeRate, restoredPercent: result.restoredPercent, removedSuggestions: result.removedSuggestions });
   } catch (error) {
+    if (error instanceof UndoConflict) return NextResponse.json({ error: "物品又有变动，未撤销。请核对最新余量。" }, { status: 409 });
     return apiError(error);
   }
 }

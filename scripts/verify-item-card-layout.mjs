@@ -137,6 +137,91 @@ if (!narrow.found) {
 const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
 check("窄屏下没有横向溢出", !overflow, "页面出现了横向滚动");
 
+// 用独立探针串起搜索、预览、撤销和其他家人同时修改的情形。
+{
+  const name = "余量测试水" + Date.now().toString(36);
+  const item = await page.evaluate(async (name) => {
+    const response = await fetch("/api/items", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name, category: "饮品", type: "CONSUMABLE", unit: "瓶", quantity: 2, notes: "外出备用", remainingPercent: 87 }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json();
+  }, name);
+  const url = "/api/items/" + item.id;
+  const read = async () => (await page.request.get(BASE + url)).json();
+  try {
+    await openItems();
+    const search = page.locator("#global-search");
+    await search.fill("备用 " + name);
+    const card = page.locator(`[data-result-id="${item.id}"]`);
+    const range = card.getByRole("slider");
+    await range.waitFor();
+    const suggestions = page.locator('[role="listbox"] [role="option"]');
+    check("跨字段搜索下拉与卡片都只有目标物品", await suggestions.count() === 1 && await page.locator("[data-result-id]").count() === 1);
+    await search.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await search.press("ArrowDown");
+    check("输入法确认后仍可用方向键定位第一条建议", (await suggestions.first().getAttribute("aria-selected")) === "true");
+    await search.press("Escape");
+    await search.press("Enter");
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    check("回车收起建议后不会重新抢焦点", await suggestions.count() === 0 && await search.evaluate(el => document.activeElement !== el));
+
+    // 真正从轨道中间起手。Chromium 会先发 input，再以 pointercancel 把手势交给页面。
+    const cdp = await context.newCDPSession(page);
+    try {
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+      await page.setViewportSize({ width: 390, height: 568 });
+      await range.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      const box = await range.boundingBox();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      const before = await page.evaluate(() => window.scrollY);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let dy = 15; dy <= 90; dy += 15) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + dy }] });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForFunction(start => window.scrollY < start, before);
+      check("上下滑过余量条可以滚动列表，不改数值、不展开编辑区",
+        await range.inputValue() === "87" && await card.locator(".level-preset").count() === 0);
+    } finally {
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await cdp.detach();
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+    await range.press("ArrowLeft");
+    check("按方向键精调，尚未保存时不改库存", await range.inputValue() === "86" && (await read()).remainingPercent === 87);
+    await range.press("Escape");
+    check("按 Escape 可以取消预览", await range.inputValue() === "87");
+    await card.getByRole("button", { name: /减少 5 个百分点/ }).click();
+    check("点减号从原值减少五个百分点", await range.inputValue() === "82");
+    await card.getByRole("button", { name: "50%", exact: true }).click();
+    const save = card.getByRole("button", { name: "保存余量" });
+    const patch = page.waitForResponse(r => r.url().endsWith(url) && r.request().method() === "PATCH");
+    await save.click();
+    const result = await patch;
+    check("确认后只改余量，响应带有可撤销的消耗记录", result.ok() && !!result.headers()["x-consume-id"] && (await read()).remainingPercent === 50);
+    const undo = page.waitForResponse(r => r.url().endsWith("/undo"));
+    await page.locator('[data-toast] button').filter({ hasText: "撤销" }).click();
+    await undo;
+    const restored = await read();
+    check("撤销恢复原余量，不会多出一瓶", restored.remainingPercent === 87 && restored.quantity === 2);
+    await page.waitForFunction(() => document.querySelector(".level-track")?.value === "87");
+    await range.press("Home");
+    await page.evaluate(async (url) => {
+      const r = await fetch(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ remainingPercent: 93 }) });
+      if (!r.ok) throw new Error(await r.text());
+    }, url);
+    await save.click();
+    await card.getByRole("alert").waitFor();
+    check("冲突时保留预览，不覆盖后来的修改", await range.inputValue() === "0" && (await read()).remainingPercent === 93);
+  } finally {
+    await page.evaluate(async url => {
+      await fetch(url, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ permanent: true }) });
+    }, url);
+  }
+}
+
 // ---------- 超过一页时(家里东西多的那半年) ----------
 // 由来:列表是**分批渲染**的(PAGE_SIZE=60),而此前没有任何套件跑过「超过一页」的情形 ——
 // 探针库十几件、家庭库九件,永远落在第一页里。而「件数徽标必须等于真实总数」正是这一路上

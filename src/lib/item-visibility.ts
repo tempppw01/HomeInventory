@@ -42,11 +42,16 @@ export function matchesItemFilters(item: FilterableItem, conditions: ItemFilterC
     conditions.categoryFilter === "ALL" ||
     (conditions.categoryFilter === "MEDICINE" ? isMedicineCategory(category) : category === conditions.categoryFilter);
   const spaceOk = !conditions.spaceScope || conditions.spaceScope.has(item.locationId ?? "");
-  return typeOk && categoryOk && spaceOk && matchesSearch(item, conditions.search.toLowerCase().trim());
+  return typeOk && categoryOk && spaceOk && (!conditions.search || matchesSearch(item, conditions.search));
 }
 
 /** 「还在用」= 数量大于 0;「已用完」= 数量 0(或异常负数,一并当成用完的)。 */
 export type QuantityView = "live" | "usedUp";
+export type StockFilter = QuantityView | "cold";
+
+export function needsColdStorage(item: { storage: string | null }) {
+  return item.storage === "COLD" || item.storage === "COLD_AFTER_OPEN";
+}
 
 export function pickVisibleItems<T extends FilterableItem>(
   items: readonly T[],

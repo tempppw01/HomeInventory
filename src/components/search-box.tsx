@@ -1,184 +1,176 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
-import { Search, ChevronRight, Package } from "lucide-react";
-import { useCallback, useId, useMemo, useState } from "react";
+import { ChevronRight, Clock, Package, Search, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Item } from "@/types";
-import { matchesSearch } from "@/lib/item-search";
-import { SearchHistory, saveSearchHistory, clearSearchHistory } from "./search-history";
+import { searchSuggestions } from "@/lib/item-search";
+import { localDateOf } from "@/lib/local-date";
+import { saveSearchHistory, useSearchHistory } from "./search-history";
 
-export function SearchBox({ 
-  items, 
-  value, 
-  onChange, 
-  onSelect, 
-  onFocus, 
-  placeholder 
-}: { 
-  items: Item[]; 
-  value: string; 
-  onChange: (value: string) => void; 
-  onSelect: (item: Item) => void; 
-  onFocus?: () => void; 
-  placeholder: string;
+export function SearchBox({ results, paths, value, onChange, onSelect }: {
+  results: Item[];
+  paths: ReadonlyMap<string, string>;
+  value: string;
+  onChange: (value: string) => void;
+  onSelect: (item: Item) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [showHistory, setShowHistory] = useState(false);
-  const [historyHasEntries, setHistoryHasEntries] = useState(false);
-  // 有没有历史必须由本组件自己查:先前只有 SearchHistory 挂载后才会回调这个标记,
-  // 而它只在标记为真时才挂载 —— 死循环,「最近搜索」于是永远不显示。
-  const refreshHistoryFlag = useCallback(async () => {
-    try {
-      const response = await fetch("/api/search-history", { cache: "no-store" });
-      const rows = await response.json();
-      setHistoryHasEntries(Array.isArray(rows) && rows.length > 0);
-    } catch {
-      setHistoryHasEntries(false);
-    }
-  }, []);
+  const input = useRef<HTMLInputElement>(null);
   const listId = useId();
+  const [open, setOpen] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const history = useSearchHistory();
+  const term = value.trim();
+  const suggestions = useMemo(() => open ? searchSuggestions(results, term) : [], [open, results, term]);
+  const options = term ? suggestions : history.entries;
+  const expanded = open && options.length > 0;
+  const activeIndex = expanded ? options.findIndex((option) => option.id === activeId) : -1;
+  const optionId = (index: number) => listId + "-" + index;
+  const selectedId = activeIndex >= 0 ? optionId(activeIndex) : undefined;
 
-  // Empty query is not a query: it used to expand into "the first 6 items in the
-  // house", a 361px panel that covered the quick-filter row below and swallowed
-  // clicks meant for it. Suggestions now require an actual search term.
-  const suggestions = useMemo(() => {
-    const term = value.trim().toLowerCase();
-    if (!term) return [];
-    // 与列表过滤共用同一份字段定义(lib/item-search):此前下拉少了自动标签与备注,
-    // 于是同一句搜索会出现「列表里有、下拉里没有」这种说不清的差别。
-    return items.filter((item) => matchesSearch(item, term)).slice(0, 6);
-  }, [items, value]);
+  useEffect(() => {
+    if (selectedId) document.getElementById(selectedId)?.scrollIntoView({ block: "nearest" });
+  }, [selectedId]);
 
-  const closePopover = () => {
+  function close() {
     setOpen(false);
-    setShowHistory(false);
-  };
+    setActiveId(null);
+  }
 
-  const handleSelect = (item: Item) => {
-    onSelect(item);
-    closePopover();
-    void saveSearchHistory(item.name).then(() => setHistoryHasEntries(true));
-  };
-
-  const handleHistorySelect = (query: string) => {
-    onChange(query);
-    closePopover();
-  };
-
-  const handleClearHistory = async () => {
-    await clearSearchHistory();
-    setHistoryHasEntries(false);
-    setShowHistory(false);
-  };
-
-  const moveActive = (nextIndex: number) => {
-    if (suggestions.length === 0) return;
-    setActiveIndex(Math.min(Math.max(nextIndex, 0), suggestions.length - 1));
-  };
-
-  // Render nothing at all when there is nothing to show: an empty overlay is
-  // still a pointer-events surface sitting on top of the toolbar beneath.
-  const showHistoryPanel = !value && showHistory && historyHasEntries;
-  const showSuggestions = value.trim().length > 0;
-  const popoverOpen = open && (showHistoryPanel || showSuggestions);
+  function choose(option: typeof options[number]) {
+    close();
+    if ("query" in option) {
+      onChange(option.query);
+      input.current?.blur();
+    } else {
+      void saveSearchHistory(option.name);
+      onSelect(option);
+    }
+  }
 
   return (
-    <div className="relative z-20">
-      <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 muted" size={18} />
+    <div className="relative z-20" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) close();
+    }} onKeyDown={(event) => {
+      if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+        close();
+        input.current?.focus();
+      }
+    }}>
+      <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 muted" size={18} />
       <input
         id="global-search"
+        ref={input}
         value={value}
         role="combobox"
-        aria-expanded={popoverOpen}
-        aria-controls={popoverOpen ? listId : undefined}
+        aria-expanded={expanded}
+        aria-controls={expanded ? listId : undefined}
+        aria-activedescendant={selectedId}
         aria-autocomplete="list"
-        aria-label={placeholder}
+        aria-label="搜索物品、编号、条码、分类或位置"
+        enterKeyHint="search"
+        placeholder="搜索物品、条码或位置"
+        autoComplete="off"
+        className="input search-input"
         onChange={(event) => {
           onChange(event.target.value);
-          setActiveIndex(0);
-          setOpen(true);
-          setShowHistory(false);
+          setActiveId(null);
+          setOpen(Boolean(event.target.value.trim()));
         }}
         onFocus={() => {
           setOpen(true);
-          setShowHistory(!value);
-          void refreshHistoryFlag();
-          onFocus?.();
+          if (!term) void history.load();
+        }}
+        onClick={() => {
+          // 清空输入后焦点仍在框内，重新点击不会触发 focus。历史可能已在别处清空。
+          if (!open && !term) void history.load();
+          setOpen(true);
         }}
         onKeyDown={(event) => {
-          if (event.key === "ArrowDown" && suggestions.length > 0) {
+          // 输入法确认候选词时也会发 Enter，不能把它当成跳转或提交。
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            const rows = term && !open ? searchSuggestions(results, term) : options;
+            if (!rows.length) return;
             event.preventDefault();
             setOpen(true);
-            moveActive(activeIndex + 1);
-          } else if (event.key === "ArrowUp" && suggestions.length > 0) {
+            const next = event.key === "ArrowDown" ? activeIndex + 1 : activeIndex < 0 ? rows.length - 1 : activeIndex - 1;
+            setActiveId(rows[next]?.id ?? null);
+          } else if (event.key === "Enter") {
             event.preventDefault();
-            moveActive(activeIndex - 1);
-          } else if (event.key === "Enter" && suggestions[activeIndex]) {
-            event.preventDefault();
-            handleSelect(suggestions[activeIndex]);
-          } else if (event.key === "Escape") {
-            closePopover();
+            if (activeIndex >= 0) choose(options[activeIndex]);
+            else if (term) {
+              void saveSearchHistory(term);
+              close();
+              input.current?.blur();
+            }
           }
         }}
-        onBlur={() => setTimeout(() => closePopover(), 120)}
-        className="input search-input"
-        placeholder={placeholder}
-        autoComplete="off"
       />
-      <AnimatePresence>
-        {popoverOpen && (
-          <motion.div
-            id={listId}
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 4 }}
-            exit={{ opacity: 0, y: -4 }}
-            className="absolute left-0 right-0 top-full max-h-72 overflow-y-auto overscroll-contain rounded-[20px] border p-1.5 shadow-2xl"
-            style={{ background: "var(--surface-solid)", borderColor: "var(--hairline)" }}
-          >
-            {showHistoryPanel ? (
-              <SearchHistory 
-                onSelect={handleHistorySelect} 
-                onClear={handleClearHistory}
-                onHasEntries={setHistoryHasEntries}
-              />
-            ) : suggestions.length > 0 ? (
-              suggestions.map((item, index) => (
-                <button
-                  type="button"
-                  key={item.id}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => handleSelect(item)}
-                  className="flex min-h-11 w-full items-center gap-3 rounded-[14px] px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-soft)]"
-                  style={index === activeIndex ? { background: "var(--primary-soft)" } : undefined}
-                >
-                  <div
-                    className="grid size-9 shrink-0 place-items-center rounded-xl bg-cover bg-center text-lg"
-                    style={
-                      item.imageUrl
-                        ? { backgroundImage: 'url(' + item.imageUrl + ')' }
-                        : { background: "var(--surface-soft)" }
-                    }
-                  >
-                    {!item.imageUrl && <Package size={18} className="muted" />}
-                  </div>
+      {value && <button
+        type="button"
+        aria-label="清空搜索词"
+        className="absolute right-0 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full muted hover:text-[var(--foreground)]"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          input.current?.focus();
+          onChange("");
+          close();
+        }}
+      ><X size={17} /></button>}
+      {expanded && (
+        <div className="absolute inset-x-0 top-full mt-2 max-h-[min(22rem,46dvh)] overflow-y-auto overscroll-contain rounded-[18px] border p-1.5 shadow-xl"
+          style={{ background: "var(--surface-solid)", borderColor: "var(--hairline)" }}>
+          {term ? (
+            <div className="flex justify-between gap-2 px-3 py-2 text-xs muted">
+              <span>匹配 {results.length} 件</span>
+              <span>点选查看详情</span>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between px-3">
+              <span className="text-xs font-bold muted">最近搜索</span>
+              <button type="button" className="min-h-11 px-2 text-xs font-bold muted"
+                disabled={history.clearing} onMouseDown={(event) => event.preventDefault()}
+                onClick={() => { input.current?.focus(); void history.clear(); }}>
+                {history.clearing ? "清空中…" : "清空"}
+              </button>
+              {history.clearFailed && <span className="text-xs" role="alert">清空失败，请重试</span>}
+            </div>
+          )}
+          <div role="listbox" id={listId} aria-label={term ? "匹配的物品" : "最近搜索"}>
+            {options.map((option, index) => (
+              <div key={option.id} id={optionId(index)} role="option" aria-selected={activeIndex === index}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(option)}
+                className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 hover:bg-[var(--surface-soft)] aria-selected:bg-[var(--primary-soft)]">
+                {"query" in option ? <>
+                  <Clock size={15} className="shrink-0 muted" />
+                  <span className="truncate text-sm">{option.query}</span>
+                </> : <>
+                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-cover bg-center"
+                    style={option.imageUrl ? { backgroundImage: 'url(' + option.imageUrl + ')' } : { background: "var(--surface-soft)" }}>
+                    {!option.imageUrl && <Package size={18} className="muted" />}
+                  </span>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-bold">{item.name}</div>
-                    <div className="mt-0.5 truncate text-xs muted">
-                      {item.itemCode || item.id} · {item.location?.name || "未设置位置"}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <strong className="truncate text-sm">{option.name}</strong>
+                      <span className="shrink-0 text-xs font-bold tabular-nums text-[var(--primary-strong)]">
+                        {option.quantity > 0 ? option.quantity + " " + option.unit : "已用完"}
+                      </span>
                     </div>
+                    <div className="mt-0.5 break-words text-xs muted">
+                      {paths.get(option.locationId ?? "") ?? option.location?.name ?? "未设置位置"}
+                    </div>
+                    {(option.itemCode || option.expiryDate) && <div className="mt-0.5 truncate text-[11px] muted">
+                      {[option.expiryDate && localDateOf(option.expiryDate) + " 到期", option.itemCode].filter(Boolean).join(" · ")}
+                    </div>}
                   </div>
-                  <ChevronRight size={14} className="muted" />
-                </button>
-              ))
-            ) : (
-              <div className="px-3 py-6 text-center text-xs muted">
-                没有找到物品
+                  <ChevronRight size={15} className="shrink-0 muted" />
+                </>}
               </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
